@@ -1,0 +1,488 @@
+// frontend/lib/server/appsheet-push.ts
+/**
+ * One-way push of NERD Candidates to the AppSheet TEST COPY, as pure
+ * functions: the payload builder (a port of the validated Python builder)
+ * and the preview/apply sequence (a port of the check and apply logic in
+ * .scratch/appsheet-load/appsheet_load.py).
+ *
+ * The AppSheet HTTP call is injected as `call`, and the pause between
+ * requests as `sleep`. Everything here must stay pure: no network or
+ * Firestore call of its own, no clock (the caller passes `now`), no
+ * randomness, and no mutation of any input. The API key never enters this
+ * module; the injected `call` owns it and must keep it out of its errors.
+ */
+
+import "server-only";
+
+// --- Constants ------------------------------------------------------------
+
+/** The only app this module will write to: the AppSheet test copy. */
+export const APPSHEET_COPY_APP_ID = "42ec8e87-9669-46d9-9e58-de50042c9bbe";
+
+export const T_PRODUCT = "Product";
+export const T_ACR = "ACR";
+export const T_RES = "Product Resource";
+export const T_SUP = "Product Support";
+
+export type AppSheetTable = typeof T_PRODUCT | typeof T_ACR | typeof T_RES | typeof T_SUP;
+type ChildTable = typeof T_ACR | typeof T_RES | typeof T_SUP;
+type ChildKey = "acr" | "res" | "sup";
+
+/** Column on each child table that holds the parent Product's Row ID. */
+const LINK: Readonly<Record<ChildTable, string>> = {
+  [T_ACR]: "Product ID",
+  [T_RES]: "Product Reference",
+  [T_SUP]: "Product ID",
+};
+
+/** Product column that lists each child table's Row IDs (comma-separated). */
+const LIST_COL: Readonly<Record<ChildTable, string>> = {
+  [T_ACR]: "ACRs",
+  [T_RES]: "Resources",
+  [T_SUP]: "Supports",
+};
+
+const CHILDREN: ReadonlyArray<readonly [ChildKey, ChildTable]> = [
+  ["acr", T_ACR],
+  ["res", T_RES],
+  ["sup", T_SUP],
+];
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+// --- Builder --------------------------------------------------------------
+
+/** The Candidate fields the builder reads (a subset of PublishedProductRecord). */
+export interface AppSheetCandidateInput {
+  product_name: string;
+  product_website_url?: string | null;
+  product_description?: string | null;
+  vendor_name?: string | null;
+  acr_reports?: ReadonlyArray<{
+    title?: string | null;
+    url?: string | null;
+    version?: string | null;
+    date?: string | null;
+    auditor_name?: string | null;
+    auditor_url?: string | null;
+  }>;
+  vendor_resources?: ReadonlyArray<{ text: string; url: string }>;
+  other_resources?: ReadonlyArray<{ text: string; url: string }>;
+  support_contacts?: ReadonlyArray<{ type: string; value: string; label?: string | null }>;
+}
+
+export type AppSheetRow = Record<string, string>;
+
+export interface AppSheetEntry {
+  name: string;
+  product: AppSheetRow;
+  acr: AppSheetRow[];
+  res: AppSheetRow[];
+  sup: AppSheetRow[];
+  conversions: string[];
+}
+
+function nonEmpty(value: string | null | undefined): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function monthNumber(word: string): number | null {
+  const i = MONTHS.indexOf(word.slice(0, 3).toLowerCase());
+  return i < 0 ? null : i + 1;
+}
+
+/** Converts a report date to AppSheet's M/D/YYYY. Returns the date (or null) and a note (or null). */
+export function convertReportDate(original: string): { date: string | null; note: string | null } {
+  const text = original.trim();
+  const note = `Report date given as: ${text}`;
+  let m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if (m) return { date: `${Number(m[1])}/${Number(m[2])}/${m[3]}`, note: null };
+  m = /^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/.exec(text);
+  if (m) {
+    const month = monthNumber(m[1]);
+    if (month !== null) return { date: `${month}/${Number(m[2])}/${m[3]}`, note: null };
+  }
+  m = /^([A-Za-z]+)\.?\s+(\d{4})$/.exec(text);
+  if (m) {
+    const month = monthNumber(m[1]);
+    if (month !== null) return { date: `${month}/1/${m[2]}`, note };
+  }
+  return { date: null, note };
+}
+
+/** Normalizes "2.5Rev" to "2.5 Rev". Returns the value to write and whether it changed. */
+export function convertVersion(original: string): { version: string; changed: boolean } {
+  const text = original.trim();
+  const m = /^(\d\.\d)\s*Rev$/i.exec(text);
+  if (m && text !== `${m[1]} Rev`) return { version: `${m[1]} Rev`, changed: true };
+  return { version: text, changed: false };
+}
+
+function buildEntry(c: AppSheetCandidateInput, day: string): AppSheetEntry {
+  const conversions: string[] = [];
+  const product: AppSheetRow = {
+    "Product Name": c.product_name,
+    "Product Website": c.product_website_url || "",
+    "Product Description": c.product_description || "",
+    Status: "Candidate",
+    Notes: `Pushed from NERD on ${day}. Vendor: ${c.vendor_name || "unknown"}.`,
+  };
+
+  const acr: AppSheetRow[] = (c.acr_reports ?? []).map((a) => {
+    const auditor = nonEmpty(a.auditor_name);
+    const row: AppSheetRow = {
+      "ACR Name": a.title || "",
+      "ACR URL": a.url || "",
+      "Added to Site": "N",
+      "Prepared By": auditor ? "External" : "Internal",
+    };
+    const rawVersion = nonEmpty(a.version);
+    if (rawVersion) {
+      const v = convertVersion(rawVersion);
+      if (v.changed) conversions.push(`version '${rawVersion}' -> '${v.version}'`);
+      row.Version = v.version;
+    }
+    const rawDate = nonEmpty(a.date);
+    let dateNote: string | null = null;
+    if (rawDate) {
+      const d = convertReportDate(rawDate);
+      dateNote = d.note;
+      if (d.date !== null) row["Date Published"] = d.date;
+      if (d.note !== null || d.date !== rawDate) {
+        conversions.push(`date '${rawDate}' -> ${d.date === null ? "(no date; kept in Information)" : `'${d.date}'`}`);
+      }
+    }
+    if (auditor) row["Completed By"] = a.auditor_name as string;
+    if (nonEmpty(a.auditor_url)) row["Completed By URL"] = a.auditor_url as string;
+    if (dateNote !== null) row.Information = dateNote;
+    return row;
+  });
+
+  const res: AppSheetRow[] = [
+    ...(c.vendor_resources ?? []).map((r) => ({ Name: r.text, URL: r.url, Source: "Internal", "Added to Site?": "N" })),
+    ...(c.other_resources ?? []).map((r) => ({ Name: r.text, URL: r.url, Source: "External", "Added to Site?": "N" })),
+  ];
+
+  const sup: AppSheetRow[] = [];
+  for (const s of c.support_contacts ?? []) {
+    if (s.type === "url") {
+      sup.push({
+        "Support Type": "Website",
+        "Support Website Name": s.label || "",
+        "Support Website URL": s.value,
+        "Added to Site?": "N",
+      });
+    } else if (s.type === "email") {
+      sup.push({ "Support Type": "Email", "Support Email": s.value, "Added to Site?": "N" });
+    } else {
+      conversions.push(`support contact of type ${s.type} skipped`);
+    }
+  }
+
+  return { name: c.product_name, product, acr, res, sup, conversions };
+}
+
+/** One AppSheet entry per candidate, in input order. `now` dates the Notes column (UTC). */
+export function buildAppSheetPayload(candidates: ReadonlyArray<AppSheetCandidateInput>, now: Date): AppSheetEntry[] {
+  if (Number.isNaN(now.getTime())) throw new Error("buildAppSheetPayload: `now` is not a valid date.");
+  const day = now.toISOString().slice(0, 10);
+  return candidates.map((c) => {
+    if (typeof c.product_name !== "string" || !c.product_name.trim()) {
+      throw new Error("buildAppSheetPayload: a candidate has no product_name.");
+    }
+    return buildEntry(c, day);
+  });
+}
+
+// --- Push sequence --------------------------------------------------------
+
+/** A row as AppSheet returns it. Values are usually strings; lists are comma-separated. */
+export type AppSheetResultRow = Record<string, unknown>;
+
+/**
+ * Performs one AppSheet Action and resolves to the returned rows. Rejects
+ * with an Error whose message never contains the API key.
+ */
+export type AppSheetCall = (
+  table: AppSheetTable,
+  action: "Find" | "Add",
+  rows: ReadonlyArray<Record<string, string>>,
+  properties?: Record<string, string>,
+) => Promise<AppSheetResultRow[]>;
+
+export interface ChildCounts {
+  acr: number;
+  res: number;
+  sup: number;
+}
+
+export interface AppSheetPreview {
+  toAdd: Array<{ name: string } & ChildCounts>;
+  skippedByName: string[];
+  skippedByWebsite: Array<{ name: string; existing: string }>;
+  /** Name clashes whose existing lists do not match the entry: an earlier load stopped partway. */
+  partial: Array<{ name: string; has: ChildCounts; payload: ChildCounts }>;
+}
+
+export interface CreatedRow {
+  table: AppSheetTable;
+  rowId: string;
+  name: string;
+}
+
+export interface ListMismatch {
+  name: string;
+  rowId: string;
+  /** True when the Product row itself was not found after the adds. */
+  missing: boolean;
+  expected: ChildCounts;
+  got: ChildCounts | null;
+}
+
+export type AppSheetApplyResult =
+  | {
+      ok: true;
+      added: Array<{ name: string; rowId: string } & ChildCounts>;
+      skippedByName: string[];
+      skippedByWebsite: Array<{ name: string; existing: string }>;
+      created: CreatedRow[];
+      listMismatches: ListMismatch[];
+    }
+  | {
+      ok: false;
+      error: string;
+      created: CreatedRow[];
+      partial?: AppSheetPreview["partial"];
+    };
+
+export interface AppSheetPushOptions {
+  entries: ReadonlyArray<AppSheetEntry>;
+  appId: string;
+  call: AppSheetCall;
+  sleep: (ms: number) => Promise<void>;
+  pauseMs: number;
+}
+
+/** Website normalized for duplicate checks: host without www plus path, no scheme/query/trailing slash. */
+export function siteKey(url: string | null | undefined): string {
+  const trimmed = (url ?? "").trim();
+  if (!trimmed) return "";
+  let rest = trimmed.includes("//") ? trimmed : "https://" + trimmed;
+  const scheme = /^[A-Za-z][A-Za-z0-9+.-]*:/.exec(rest);
+  if (scheme) rest = rest.slice(scheme[0].length);
+  let host = "";
+  if (rest.startsWith("//")) {
+    rest = rest.slice(2);
+    const end = rest.search(/[/?#]/);
+    host = end < 0 ? rest : rest.slice(0, end);
+    rest = end < 0 ? "" : rest.slice(end);
+  }
+  const q = rest.search(/[?#]/);
+  const path = q < 0 ? rest : rest.slice(0, q);
+  host = host.toLowerCase();
+  if (host.startsWith("www.")) host = host.slice(4);
+  return host + path.replace(/\/+$/, "");
+}
+
+function nameKeyOf(value: unknown): string {
+  return String(value ?? "").trim().toLowerCase();
+}
+
+function listCount(value: unknown): number {
+  const text = value === null || value === undefined || value === "" ? "" : String(value);
+  return text.split(",").filter((v) => v.trim()).length;
+}
+
+function countsOf(entry: AppSheetEntry): ChildCounts {
+  return { acr: entry.acr.length, res: entry.res.length, sup: entry.sup.length };
+}
+
+function listCountsOf(row: AppSheetResultRow): ChildCounts {
+  return {
+    acr: listCount(row[LIST_COL[T_ACR]]),
+    res: listCount(row[LIST_COL[T_RES]]),
+    sup: listCount(row[LIST_COL[T_SUP]]),
+  };
+}
+
+function sameCounts(a: ChildCounts, b: ChildCounts): boolean {
+  return a.acr === b.acr && a.res === b.res && a.sup === b.sup;
+}
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function assertOptions(o: AppSheetPushOptions): void {
+  if (o.appId !== APPSHEET_COPY_APP_ID) {
+    throw new Error("AppSheet push only writes to the test copy app; a different app id was given.");
+  }
+  if (!Array.isArray(o.entries)) throw new Error("AppSheet push: `entries` must be an array.");
+  if (typeof o.call !== "function" || typeof o.sleep !== "function") {
+    throw new Error("AppSheet push: `call` and `sleep` must be functions.");
+  }
+  if (!Number.isFinite(o.pauseMs) || o.pauseMs < 0) {
+    throw new Error("AppSheet push: `pauseMs` must be a non-negative number.");
+  }
+}
+
+/** Clash and partial-load classification against the current Product rows. Pure. */
+export function classifyEntries(
+  existing: ReadonlyArray<AppSheetResultRow>,
+  entries: ReadonlyArray<AppSheetEntry>,
+): AppSheetPreview & { addEntries: AppSheetEntry[] } {
+  const have = new Set(existing.map((r) => nameKeyOf(r["Product Name"])));
+  const byName = new Map<string, AppSheetResultRow>();
+  for (const r of existing) byName.set(nameKeyOf(r["Product Name"]), r);
+  const sites = new Map<string, string>();
+  for (const r of existing) {
+    const k = siteKey(typeof r["Product Website"] === "string" ? r["Product Website"] : "");
+    if (k && !sites.has(k)) sites.set(k, String(r["Product Name"] ?? ""));
+  }
+
+  const skippedByName: string[] = [];
+  const skippedByWebsite: Array<{ name: string; existing: string }> = [];
+  const partial: AppSheetPreview["partial"] = [];
+  const addEntries: AppSheetEntry[] = [];
+  for (const x of entries) {
+    const key = nameKeyOf(x.name);
+    if (have.has(key)) {
+      skippedByName.push(x.name);
+      const has = listCountsOf(byName.get(key) as AppSheetResultRow);
+      const payload = countsOf(x);
+      if (!sameCounts(has, payload)) partial.push({ name: x.name, has, payload });
+      continue;
+    }
+    const site = siteKey(x.product["Product Website"]);
+    if (site && sites.has(site)) {
+      skippedByWebsite.push({ name: x.name, existing: sites.get(site) as string });
+      continue;
+    }
+    addEntries.push(x);
+  }
+  return {
+    toAdd: addEntries.map((x) => ({ name: x.name, ...countsOf(x) })),
+    skippedByName,
+    skippedByWebsite,
+    partial,
+    addEntries,
+  };
+}
+
+async function findProducts(o: AppSheetPushOptions): Promise<AppSheetResultRow[]> {
+  const rows = await o.call(T_PRODUCT, "Find", []);
+  await o.sleep(o.pauseMs);
+  return rows;
+}
+
+/** Read-only: one Find on Product, then the clash and partial-load checks. */
+export async function previewAppSheetPush(o: AppSheetPushOptions): Promise<AppSheetPreview> {
+  assertOptions(o);
+  const plan = classifyEntries(await findProducts(o), o.entries);
+  return {
+    toAdd: plan.toAdd,
+    skippedByName: plan.skippedByName,
+    skippedByWebsite: plan.skippedByWebsite,
+    partial: plan.partial,
+  };
+}
+
+/**
+ * Adds every entry that does not already exist by name or website, one
+ * product at a time (Product row, then its children). Stops at the first
+ * failure and returns every Row ID created so far.
+ */
+export async function applyAppSheetPush(o: AppSheetPushOptions): Promise<AppSheetApplyResult> {
+  assertOptions(o);
+  const created: CreatedRow[] = [];
+  let plan: ReturnType<typeof classifyEntries>;
+  try {
+    plan = classifyEntries(await findProducts(o), o.entries);
+  } catch (e) {
+    return { ok: false, error: `Product Find failed before any write: ${errorMessage(e)}`, created };
+  }
+  if (plan.partial.length) {
+    return {
+      ok: false,
+      error:
+        "Stopping before any write. Some products exist but do not match the payload, which usually means an earlier push stopped partway.",
+      created,
+      partial: plan.partial,
+    };
+  }
+
+  const added: Array<{ name: string; rowId: string } & ChildCounts> = [];
+  for (const x of plan.addEntries) {
+    try {
+      const rows = await o.call(T_PRODUCT, "Add", [x.product]);
+      await o.sleep(o.pauseMs);
+      const pid = rows.length === 1 ? rows[0]["Row ID"] : undefined;
+      if (typeof pid !== "string" || !pid) throw new Error("Product Add did not return exactly one Row ID");
+      created.push({ table: T_PRODUCT, rowId: pid, name: x.name });
+      for (const [key, table] of CHILDREN) {
+        const items = x[key];
+        if (!items.length) continue;
+        const payload = items.map((r) => ({ ...r, [LINK[table]]: pid }));
+        const out = await o.call(table, "Add", payload);
+        await o.sleep(o.pauseMs);
+        if (out.length !== payload.length) {
+          throw new Error(`${table} Add returned ${out.length} rows for ${payload.length} sent`);
+        }
+        for (const r of out) {
+          const rid = r["Row ID"];
+          if (typeof rid !== "string" || !rid) throw new Error(`${table} Add returned a row without a Row ID`);
+          created.push({ table, rowId: rid, name: x.name });
+        }
+      }
+      added.push({ name: x.name, rowId: pid, ...countsOf(x) });
+    } catch (e) {
+      return { ok: false, error: errorMessage(e), created };
+    }
+  }
+
+  const listMismatches: ListMismatch[] = [];
+  if (added.length) {
+    let after: AppSheetResultRow[];
+    try {
+      after = await findProducts(o);
+    } catch (e) {
+      return { ok: false, error: `All rows were added, but the check Find failed: ${errorMessage(e)}`, created };
+    }
+    const byId = new Map<string, AppSheetResultRow>();
+    for (const r of after) byId.set(String(r["Row ID"]), r);
+    for (const a of added) {
+      const expected: ChildCounts = { acr: a.acr, res: a.res, sup: a.sup };
+      const row = byId.get(a.rowId);
+      if (!row) {
+        listMismatches.push({ name: a.name, rowId: a.rowId, missing: true, expected, got: null });
+        continue;
+      }
+      const got = listCountsOf(row);
+      if (!sameCounts(got, expected)) listMismatches.push({ name: a.name, rowId: a.rowId, missing: false, expected, got });
+    }
+  }
+
+  return {
+    ok: true,
+    added,
+    skippedByName: plan.skippedByName,
+    skippedByWebsite: plan.skippedByWebsite,
+    created,
+    listMismatches,
+  };
+}
+
+/** Single entry point: preview (read-only) or apply. A non-copy appId throws before any call. */
+export async function runAppSheetPush(
+  o: AppSheetPushOptions & { mode: "preview" },
+): Promise<AppSheetPreview>;
+export async function runAppSheetPush(
+  o: AppSheetPushOptions & { mode: "apply" },
+): Promise<AppSheetApplyResult>;
+export async function runAppSheetPush(
+  o: AppSheetPushOptions & { mode: "preview" | "apply" },
+): Promise<AppSheetPreview | AppSheetApplyResult> {
+  if (o.mode === "preview") return previewAppSheetPush(o);
+  if (o.mode === "apply") return applyAppSheetPush(o);
+  throw new Error('AppSheet push: `mode` must be "preview" or "apply".');
+}
