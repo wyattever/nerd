@@ -367,7 +367,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
       </p>
 
       {showPreview && preview && (
-        <section aria-labelledby={`${baseId}-preview-title`} className="mt-2 max-h-[60vh] overflow-auto text-sm text-gray-900">
+        <section aria-labelledby={`${baseId}-preview-title`} className="mt-2 text-sm text-gray-900">
           <h3
             id={`${baseId}-preview-title`}
             ref={previewHeadingRef}
@@ -430,7 +430,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
       )}
 
       {showDone && result && (
-        <section aria-labelledby={`${baseId}-done-title`} className="mt-2 max-h-[60vh] overflow-auto text-sm text-gray-900">
+        <section aria-labelledby={`${baseId}-done-title`} className="mt-2 text-sm text-gray-900">
           <h3 id={`${baseId}-done-title`} ref={doneHeadingRef} tabIndex={-1} className={`mb-2 text-base font-bold ${FOCUS_RING}`}>
             Push result
           </h3>
@@ -463,7 +463,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
             <p className="mb-3">{plural(result.created.length, "row was", "rows were")} created before the stop.</p>
           )}
           <details className="mb-1">
-            <summary className={`cursor-pointer rounded ${FOCUS_RING}`}>Row IDs created</summary>
+            <summary className={`cursor-pointer rounded ${FOCUS_RING}`}>Row IDs created ({result.created.length})</summary>
             {result.created.length === 0 ? (
               <p className="mt-1">No rows were created.</p>
             ) : (
