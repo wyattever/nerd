@@ -11,7 +11,7 @@
  * isDeleteAddedModalOpen there).
  *
  * Dialog architecture matches the other /editor modals (PublishedHeaderEditor,
- * ImportJsonModal, etc.): native <dialog> + showModal(), no aria-modal, and
+ * ImportCandidatesModal, etc.): native <dialog> + showModal(), no aria-modal, and
  * the effect cleanup does NOT call dialog.close() -- see
  * PublishedHeaderEditor.tsx's header comment for why (React 19 Strict
  * Mode's dev-only double-invoke can turn a cleanup-time close() into a

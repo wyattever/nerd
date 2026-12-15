@@ -1,7 +1,7 @@
 // frontend/lib/server/appsheet-push.ts
 /**
- * One-way push of NERD Candidates to the AppSheet TEST COPY, as pure
- * functions: the payload builder (a port of the validated Python builder)
+ * One-way push of NERD Candidates to the AppSheet app the caller names
+ * (App Id and key come from the user, per request), as pure functions: the payload builder (a port of the validated Python builder)
  * and the preview/apply sequence (a port of the check and apply logic in
  * .scratch/appsheet-load/appsheet_load.py).
  *
@@ -15,9 +15,6 @@
 import "server-only";
 
 // --- Constants ------------------------------------------------------------
-
-/** The only app this module will write to: the AppSheet test copy. */
-export const APPSHEET_COPY_APP_ID = "42ec8e87-9669-46d9-9e58-de50042c9bbe";
 
 export const T_PRODUCT = "Product";
 export const T_ACR = "ACR";
@@ -250,7 +247,35 @@ export interface AppSheetPreview {
   skippedByWebsite: Array<{ name: string; existing: string }>;
   /** Name clashes whose existing lists do not match the entry: an earlier load stopped partway. */
   partial: Array<{ name: string; has: ChildCounts; payload: ChildCounts }>;
+  /** Identifies the target app, from the Product Find the preview already makes. */
+  target: TargetSummary;
+  /** Column check of all four tables (port of check() in appsheet_load.py). */
+  columns: TableColumnCheck[];
+  /** One line per problem in a table the push would write; empty when the push may go ahead. */
+  columnProblems: string[];
 }
+
+export interface TargetSummary {
+  /** The last 6 characters of the App Id; the full App Id is never returned. */
+  appIdTail: string;
+  productRows: number;
+  /** Status values in the Product table, "(blank)" for none, sorted by value. */
+  statusCounts: Array<{ value: string; count: number }>;
+}
+
+export interface TableColumnCheck {
+  table: AppSheetTable;
+  rows: number;
+  /** True when the entries to add write to this table; only these must pass. */
+  required: boolean;
+  /** False when the table has no rows, so its columns cannot be read. */
+  verifiable: boolean;
+  /** Columns the push writes that the first 25 rows do not have. */
+  missing: string[];
+}
+
+/** Shown when the column check fails; the problems follow it. */
+export const COLUMNS_BLOCKED_MESSAGE = "Push is blocked until the app's tables have every column the push writes.";
 
 export interface CreatedRow {
   table: AppSheetTable;
@@ -281,6 +306,7 @@ export type AppSheetApplyResult =
       error: string;
       created: CreatedRow[];
       partial?: AppSheetPreview["partial"];
+      columnProblems?: string[];
     };
 
 export interface AppSheetPushOptions {
@@ -368,9 +394,7 @@ function errorMessage(e: unknown): string {
 }
 
 function assertOptions(o: AppSheetPushOptions): void {
-  if (o.appId !== APPSHEET_COPY_APP_ID) {
-    throw new Error("AppSheet push only writes to the test copy app; a different app id was given.");
-  }
+  if (typeof o.appId !== "string" || !o.appId) throw new Error("AppSheet push: `appId` must be a non-empty string.");
   if (!Array.isArray(o.entries)) throw new Error("AppSheet push: `entries` must be an array.");
   if (typeof o.call !== "function" || typeof o.sleep !== "function") {
     throw new Error("AppSheet push: `call` and `sleep` must be functions.");
@@ -390,7 +414,7 @@ function pushedByNerd(row: AppSheetResultRow): boolean {
 export function classifyEntries(
   existing: ReadonlyArray<AppSheetResultRow>,
   entries: ReadonlyArray<AppSheetEntry>,
-): AppSheetPreview & { addEntries: AppSheetEntry[] } {
+): Pick<AppSheetPreview, "toAdd" | "skippedByName" | "skippedByWebsite" | "partial"> & { addEntries: AppSheetEntry[] } {
   const have = new Set(existing.map((r) => nameKeyOf(r["Product Name"])));
   const byName = new Map<string, AppSheetResultRow>();
   for (const r of existing) byName.set(nameKeyOf(r["Product Name"]), r);
@@ -432,21 +456,94 @@ export function classifyEntries(
   };
 }
 
-async function findProducts(o: AppSheetPushOptions): Promise<AppSheetResultRow[]> {
-  const rows = await o.call(T_PRODUCT, "Find", []);
+async function findTable(o: AppSheetPushOptions, table: AppSheetTable): Promise<AppSheetResultRow[]> {
+  const rows = await o.call(table, "Find", []);
   await o.sleep(o.pauseMs);
   return rows;
 }
 
-/** Read-only: one Find on Product, then the clash and partial-load checks. */
+async function findProducts(o: AppSheetPushOptions): Promise<AppSheetResultRow[]> {
+  return findTable(o, T_PRODUCT);
+}
+
+const ALL_TABLES: readonly AppSheetTable[] = [T_PRODUCT, T_ACR, T_RES, T_SUP];
+const COLUMN_SAMPLE_ROWS = 25;
+
+/** Status counts of the Product rows. Pure. */
+export function summarizeTarget(appId: string, products: ReadonlyArray<AppSheetResultRow>): TargetSummary {
+  const counts = new Map<string, number>();
+  for (const r of products) {
+    const value = String(r.Status ?? "").trim() || "(blank)";
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  const statusCounts = [...counts.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([value, count]) => ({ value, count }));
+  return { appIdTail: appId.slice(-6), productRows: products.length, statusCounts };
+}
+
+/**
+ * Column check (port of check() and payload_columns() in appsheet_load.py).
+ * A table is required when an entry to add writes to it; its needed columns
+ * are the keys written plus, for a child table, the link column. Present
+ * columns are the keys of the first 25 rows. Pure.
+ */
+export function checkColumns(
+  rowsByTable: ReadonlyMap<AppSheetTable, ReadonlyArray<AppSheetResultRow>>,
+  addEntries: ReadonlyArray<AppSheetEntry>,
+): { columns: TableColumnCheck[]; columnProblems: string[] } {
+  const needed = new Map<AppSheetTable, Set<string>>(ALL_TABLES.map((t) => [t, new Set<string>()]));
+  const required = new Set<AppSheetTable>();
+  for (const x of addEntries) {
+    required.add(T_PRODUCT);
+    for (const k of Object.keys(x.product)) needed.get(T_PRODUCT)?.add(k);
+    for (const [key, table] of CHILDREN) {
+      if (!x[key].length) continue;
+      required.add(table);
+      for (const r of x[key]) for (const k of Object.keys(r)) needed.get(table)?.add(k);
+    }
+  }
+  for (const [, table] of CHILDREN) needed.get(table)?.add(LINK[table]);
+
+  const columns: TableColumnCheck[] = [];
+  const columnProblems: string[] = [];
+  for (const table of ALL_TABLES) {
+    const rows = rowsByTable.get(table) ?? [];
+    const have = new Set<string>();
+    for (const r of rows.slice(0, COLUMN_SAMPLE_ROWS)) for (const k of Object.keys(r)) have.add(k);
+    const verifiable = rows.length > 0;
+    const missing = verifiable ? [...(needed.get(table) ?? [])].filter((c) => !have.has(c)).sort() : [];
+    const isRequired = required.has(table);
+    columns.push({ table, rows: rows.length, required: isRequired, verifiable, missing });
+    if (!isRequired) continue;
+    if (!verifiable) columnProblems.push(`${table}: cannot verify columns (no rows).`);
+    else if (missing.length) columnProblems.push(`${table}: missing columns ${missing.join(", ")}.`);
+  }
+  return { columns, columnProblems };
+}
+
+/** Finds all four tables (Product first), then classifies and checks columns. */
+async function readTarget(o: AppSheetPushOptions) {
+  const rowsByTable = new Map<AppSheetTable, AppSheetResultRow[]>();
+  for (const table of ALL_TABLES) rowsByTable.set(table, await findTable(o, table));
+  const products = rowsByTable.get(T_PRODUCT) ?? [];
+  const plan = classifyEntries(products, o.entries);
+  const check = checkColumns(rowsByTable, plan.addEntries);
+  return { plan, target: summarizeTarget(o.appId, products), ...check };
+}
+
+/** Read-only: a Find on each table, then the target summary, clash, partial-load and column checks. */
 export async function previewAppSheetPush(o: AppSheetPushOptions): Promise<AppSheetPreview> {
   assertOptions(o);
-  const plan = classifyEntries(await findProducts(o), o.entries);
+  const { plan, target, columns, columnProblems } = await readTarget(o);
   return {
     toAdd: plan.toAdd,
     skippedByName: plan.skippedByName,
     skippedByWebsite: plan.skippedByWebsite,
     partial: plan.partial,
+    target,
+    columns,
+    columnProblems,
   };
 }
 
@@ -458,12 +555,13 @@ export async function previewAppSheetPush(o: AppSheetPushOptions): Promise<AppSh
 export async function applyAppSheetPush(o: AppSheetPushOptions): Promise<AppSheetApplyResult> {
   assertOptions(o);
   const created: CreatedRow[] = [];
-  let plan: ReturnType<typeof classifyEntries>;
+  let target: Awaited<ReturnType<typeof readTarget>>;
   try {
-    plan = classifyEntries(await findProducts(o), o.entries);
+    target = await readTarget(o);
   } catch (e) {
-    return { ok: false, error: `Product Find failed before any write: ${errorMessage(e)}`, created };
+    return { ok: false, error: `Stopped before any write: ${errorMessage(e)}`, created };
   }
+  const { plan, columnProblems } = target;
   if (plan.partial.length) {
     return {
       ok: false,
@@ -472,6 +570,9 @@ export async function applyAppSheetPush(o: AppSheetPushOptions): Promise<AppShee
       created,
       partial: plan.partial,
     };
+  }
+  if (columnProblems.length) {
+    return { ok: false, error: `${COLUMNS_BLOCKED_MESSAGE} ${columnProblems.join(" ")}`, created, columnProblems };
   }
 
   const added: Array<{ name: string; rowId: string } & ChildCounts> = [];
@@ -535,7 +636,7 @@ export async function applyAppSheetPush(o: AppSheetPushOptions): Promise<AppShee
   };
 }
 
-/** Single entry point: preview (read-only) or apply. A non-copy appId throws before any call. */
+/** Single entry point: preview (read-only) or apply. */
 export async function runAppSheetPush(
   o: AppSheetPushOptions & { mode: "preview" },
 ): Promise<AppSheetPreview>;

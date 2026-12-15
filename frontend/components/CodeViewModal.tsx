@@ -12,7 +12,7 @@
  * an actual ncademi.org page reproduces the same result. Deliberately not
  * wired to the Viewer/preview iframe itself; this is its own read path.
  *
- * Dialog architecture matches the other /editor modals (ImportJsonModal
+ * Dialog architecture matches the other /editor modals (ImportCandidatesModal
  * etc.): native <dialog> + showModal(), no aria-modal, and the effect
  * cleanup does NOT call dialog.close() -- see PublishedHeaderEditor.tsx's
  * header comment for why (React 19 Strict Mode's dev-only double-invoke can

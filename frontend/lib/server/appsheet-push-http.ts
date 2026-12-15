@@ -5,11 +5,12 @@
  * types of POST /api/local/appsheet-push (the dialog imports the types with
  * `import type` only).
  *
- * The AppSheet API key arrives in the request body and lives only in the
- * closure createAppSheetCall returns. It is sent only as the
- * ApplicationAccessKey header. No error message, return value or log line
- * built here contains the key, the request URL or the request headers;
- * response text quoted in an error is scrubbed of the key as a backstop.
+ * The AppSheet App Id and API key arrive in the request body and live only
+ * in the closure createAppSheetCall returns. The key is sent only as the
+ * ApplicationAccessKey header and the App Id only in the AppSheet request
+ * path. No error message, return value or log line built here contains the
+ * key, the App Id, the request URL or the request headers; response text
+ * quoted in an error is scrubbed of both as a backstop.
  *
  * Response handling matches call() in .scratch/appsheet-load/appsheet_load.py:
  * an empty body is {}, a non-JSON body is an error, a non-200 status is an
@@ -55,8 +56,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function scrub(text: string, key: string): string {
-  return key ? text.split(key).join("[redacted]") : text;
+function scrub(text: string, ...secrets: string[]): string {
+  let out = text;
+  for (const secret of secrets) if (secret) out = out.split(secret).join("[redacted]");
+  return out;
 }
 
 /** An AppSheetCall that POSTs one Action to the AppSheet REST API (v2). */
@@ -108,11 +111,35 @@ export function createAppSheetCall({
     if (status !== 200) {
       const detail = isPlainObject(data) && data.detail ? data.detail : data;
       const detailText = typeof detail === "string" ? detail : JSON.stringify(detail);
-      throw new AppSheetHttpError(`${label}: HTTP ${status}: ${scrub(detailText, key).slice(0, DETAIL_LIMIT)}`, status);
+      throw new AppSheetHttpError(`${label}: HTTP ${status}: ${scrub(detailText, key, appId).slice(0, DETAIL_LIMIT)}`, status);
     }
     if (Array.isArray(data)) return data as AppSheetResultRow[];
     if (isPlainObject(data) && Array.isArray(data.Rows)) return data.Rows as AppSheetResultRow[];
     return [];
+  };
+}
+
+/** AppSheet answers an unknown App Id with HTTP 400 and this detail, not a 404. */
+const APP_NOT_FOUND_DETAIL = /App with id .* not found/i;
+
+/**
+ * Replaces a 403, a 404, or a 400 whose detail says the app was not found
+ * with a message that says what to do about it, keeping the status. Other
+ * failures keep the adapter's own message. The adapter has already scrubbed
+ * the App Id from the detail, so the match never needs it.
+ */
+export function withStatusMessages(call: AppSheetCall): AppSheetCall {
+  return async (...args) => {
+    try {
+      return await call(...args);
+    } catch (err) {
+      if (err instanceof AppSheetHttpError && err.status === 403) throw new AppSheetHttpError(KEY_REJECTED_ERROR, 403);
+      if (err instanceof AppSheetHttpError && err.status === 404) throw new AppSheetHttpError(APP_NOT_FOUND_ERROR, 404);
+      if (err instanceof AppSheetHttpError && err.status === 400 && APP_NOT_FOUND_DETAIL.test(err.message)) {
+        throw new AppSheetHttpError(APP_NOT_FOUND_ERROR, 400);
+      }
+      throw err;
+    }
   };
 }
 
@@ -123,28 +150,40 @@ export type AppSheetPushMode = "preview" | "apply";
 export interface AppSheetPushRequest {
   mode: AppSheetPushMode;
   key: string;
+  appId: string;
 }
 
-export const REQUEST_SHAPE_ERROR = 'The request must be a JSON object with exactly "mode" ("preview" or "apply") and "key" (a string).';
-export const KEY_EMPTY_ERROR = "Enter the AppSheet copy API key.";
-export const KEY_REJECTED_ERROR = "AppSheet rejected the key (HTTP 403). Check that it is the copy app's key.";
+export const REQUEST_SHAPE_ERROR =
+  'The request must be a JSON object with exactly "mode" ("preview" or "apply"), "key" (a string) and "appId" (a string).';
+export const KEY_EMPTY_ERROR = "Enter the AppSheet API key.";
+export const APP_ID_EMPTY_ERROR = "Enter the AppSheet App Id.";
+export const APP_ID_INVALID_ERROR = "The App Id may contain only letters, digits and hyphens.";
+export const KEY_REJECTED_ERROR =
+  "AppSheet rejected the request (HTTP 403). Check that the key belongs to the app whose App Id you entered.";
+export const APP_NOT_FOUND_ERROR = "AppSheet could not find that app (HTTP 404). Check the App Id.";
+
+const APP_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+const REQUEST_KEYS = ["appId", "key", "mode"];
 
 /** Validates a request body. Error messages never echo any part of it. */
 export function parseAppSheetPushRequest(
   body: unknown,
 ): { ok: true; request: AppSheetPushRequest } | { ok: false; error: string } {
   if (!isPlainObject(body)) return { ok: false, error: REQUEST_SHAPE_ERROR };
-  const keys = Object.keys(body);
-  if (keys.length !== 2 || !keys.includes("mode") || !keys.includes("key")) {
+  const keys = Object.keys(body).sort();
+  if (keys.length !== REQUEST_KEYS.length || keys.some((k, i) => k !== REQUEST_KEYS[i])) {
     return { ok: false, error: REQUEST_SHAPE_ERROR };
   }
-  const { mode, key } = body;
-  if ((mode !== "preview" && mode !== "apply") || typeof key !== "string") {
+  const { mode, key, appId } = body;
+  if ((mode !== "preview" && mode !== "apply") || typeof key !== "string" || typeof appId !== "string") {
     return { ok: false, error: REQUEST_SHAPE_ERROR };
   }
-  const trimmed = key.trim();
-  if (!trimmed) return { ok: false, error: KEY_EMPTY_ERROR };
-  return { ok: true, request: { mode, key: trimmed } };
+  const trimmedAppId = appId.trim();
+  if (!trimmedAppId) return { ok: false, error: APP_ID_EMPTY_ERROR };
+  if (!APP_ID_PATTERN.test(trimmedAppId)) return { ok: false, error: APP_ID_INVALID_ERROR };
+  const trimmedKey = key.trim();
+  if (!trimmedKey) return { ok: false, error: KEY_EMPTY_ERROR };
+  return { ok: true, request: { mode, key: trimmedKey, appId: trimmedAppId } };
 }
 
 export type AppSheetPushPreviewBody = { mode: "preview"; candidatesRead: number } & AppSheetPreview;

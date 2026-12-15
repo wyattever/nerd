@@ -72,8 +72,9 @@ function nextAvailablePassword(base: string, existingPasswords: Set<string>): st
  * the same field/matching convention the rest of this app uses for
  * cross-referencing a product to its global vendor entry (see
  * CandidateEditor.tsx's VENDORS_REGISTRY lookup). Pure function: the
- * caller (POST /api/local/passwords, through mutatePasswords) owns
- * persisting `records` when `created` is true.
+ * caller (Import Candidates' decideCandidateImport in
+ * lib/server/candidate-import.ts, inside its transaction) owns persisting
+ * `records` when `created` is true.
  */
 export function getOrCreatePassword(
   records: PasswordRecord[],

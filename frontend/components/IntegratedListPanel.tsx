@@ -35,7 +35,7 @@
  * `-scroll` always reserves that space.
  *
  * Sidebar creation footer (Phase 4.14/4.15): category-specific "create"
- * actions ("Import Candidate", "Add Vendor") moved from each editor's own
+ * actions ("Import Candidates", "Add Vendor") moved from each editor's own
  * action bar into a sticky footer at the bottom of this nav, which always
  * renders (fixed min-height) so its border/background stay visually
  * present even on categories/modes with no create action. The buttons
@@ -84,17 +84,17 @@ interface MessagesContextValue {
   saveError: string;
   setStatusMessage: (message: string) => void;
   setSaveError: (message: string) => void;
-  /** Lets the currently-mounted editor (CandidateEditor.tsx today; the
-   *  only one with a create action) register the handler for this panel's
+  /** Lets the currently-mounted editor (VendorEditor.tsx, for "Add
+   *  Vendor") register the handler for this panel's
    *  sidebar "create" footer button (Phase 4.14) -- see this file's
    *  render below. Pass `null` to unregister (e.g. on unmount) so a
    *  stale handler from a previous record can't linger. */
   setCreateAction: (action: (() => void) | null) => void;
-  /** Same as setCreateAction, for the second Candidates footer button,
-   *  "Bulk Import Candidates". Pass `null` to unregister. */
+  /** Same as setCreateAction, for the first Candidates footer button,
+   *  "Import Candidates". Pass `null` to unregister. */
   setBulkImportAction: (action: (() => void) | null) => void;
-  /** Same again, for the third Candidates footer button, "Push to AppSheet
-   *  copy". Pass `null` to unregister. */
+  /** Same again, for the second Candidates footer button, "Push to
+   *  AppSheet". Pass `null` to unregister. */
   setAppSheetPushAction: (action: (() => void) | null) => void;
   /** Promote-live confirmations, rendered in the Messages footer below. One
    *  entry per "Update Stored Data" press: a `promote` entry carrying the
@@ -325,7 +325,8 @@ export function IntegratedListPanel({ items, baseRoute, activeMode, activeCatego
 
         {/* Category-specific creation actions (Phase 4.14/4.15) -- the
             handler itself is registered by whichever editor is currently
-            mounted via setCreateAction (see MessagesContextValue above),
+            mounted via setCreateAction, setBulkImportAction or
+            setAppSheetPushAction (see MessagesContextValue above),
             since the modal and its state belong to that editor, not this
             panel. Renders unconditionally (Phase 4.15) with a fixed
             min-height so the border/background stay visually present even
@@ -335,21 +336,11 @@ export function IntegratedListPanel({ items, baseRoute, activeMode, activeCatego
           {activeMode === "editor" && activeCategory === "candidates" && (
             <button
               type="button"
-              disabled={!createAction}
-              onClick={() => createAction?.()}
-              className="w-full rounded border border-transparent bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              Import Candidate
-            </button>
-          )}
-          {activeMode === "editor" && activeCategory === "candidates" && (
-            <button
-              type="button"
               disabled={!bulkImportAction}
               onClick={() => bulkImportAction?.()}
-              className="mt-2 w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded border border-transparent bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              Bulk Import Candidates
+              Import Candidates
             </button>
           )}
           {activeMode === "editor" && activeCategory === "candidates" && (
@@ -359,7 +350,7 @@ export function IntegratedListPanel({ items, baseRoute, activeMode, activeCatego
               onClick={() => appSheetPushAction?.()}
               className="mt-2 w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              Push to AppSheet copy
+              Push to AppSheet
             </button>
           )}
           {activeMode === "editor" && activeCategory === "vendors" && (
