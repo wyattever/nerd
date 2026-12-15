@@ -30,7 +30,14 @@
  * <body>) and their handlers do nothing; Escape is blocked by a "cancel"
  * listener and every close request is guarded by the same check. The native
  * "close" event is the single exit. Focus returns to the element that had
- * focus when the dialog opened. No animation.
+ * focus when the dialog opened.
+ *
+ * The only animation is the busy dots after the status text, shown only
+ * while checking and pushing: an essential loading indicator under WCAG
+ * 2.2.2. The dots are aria-hidden (the status region announces the text
+ * once; the animation is CSS opacity, so nothing changes in the DOM per
+ * frame) and static under prefers-reduced-motion (.busy-dots in
+ * app/globals.css).
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -286,7 +293,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
   const canPush = preview !== null && preview.partial.length === 0 && preview.toAdd.length > 0;
 
   let statusText = "";
-  if (isChecking) statusText = "Checking the AppSheet copy…";
+  if (isChecking) statusText = "Checking the AppSheet copy";
   else if (isPushing && preview) {
     statusText = `Pushing ${plural(preview.toAdd.length, "product", "products")} to the AppSheet copy. This can take a minute.`;
   } else if (showPreview && preview) {
@@ -341,9 +348,20 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
         </div>
       )}
 
-      <p role="status" aria-live="polite" className="mt-2 min-h-[1.25rem] text-sm text-gray-600">
-        {statusText}
-      </p>
+      {/* The busy dots sit beside the status region, not inside it, so the
+          live region's content is exactly statusText. */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-2">
+        <p role="status" aria-live="polite" className="min-h-[1.25rem] text-sm text-gray-600">
+          {statusText}
+        </p>
+        {(isChecking || isPushing) && (
+          <span aria-hidden="true" className="busy-dots inline-flex items-center gap-1.5 text-gray-600">
+            <span className="h-3 w-3 rounded-full bg-current" />
+            <span className="h-3 w-3 rounded-full bg-current" />
+            <span className="h-3 w-3 rounded-full bg-current" />
+          </span>
+        )}
+      </div>
       <p id={alertId} role="alert" className="min-h-[1.25rem] whitespace-pre-line text-sm font-semibold text-red-700">
         {alertText}
       </p>
