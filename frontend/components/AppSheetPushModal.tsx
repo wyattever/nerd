@@ -335,11 +335,11 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
   let statusText = "";
   if (isChecking) statusText = "Checking the AppSheet app";
   else if (isPushing && preview) {
-    statusText = `Pushing ${plural(preview.toAdd.length, "product", "products")} to AppSheet. This can take a minute.`;
+    statusText = `Pushing ${plural(preview.toAdd.length, "Candidate", "Candidates")} to AppSheet. This can take a minute.`;
   } else if (showPreview && preview) {
     statusText = `${plural(preview.candidatesRead, "candidate", "candidates")} read; ${preview.toAdd.length} to add.`;
   } else if (showDone && result && result.ok) {
-    statusText = `Pushed ${plural(result.added.length, "product", "products")} to AppSheet.`;
+    statusText = `Pushed ${plural(result.added.length, "Candidate", "Candidates")} to AppSheet.`;
   } else if (showDone && result && !result.ok) {
     statusText = `The push stopped. ${plural(result.created.length, "row was", "rows were")} created before the stop.`;
   }
@@ -604,7 +604,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
                 aria-disabled={isPushing ? "true" : undefined}
                 className={PRIMARY_BUTTON}
               >
-                Push {plural(preview?.toAdd.length ?? 0, "product", "products")}
+                Push {plural(preview?.toAdd.length ?? 0, "Candidate", "Candidates")}
               </button>
             )}
           </>
