@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  APPSHEET_COPY_APP_ID,
+  COLUMNS_BLOCKED_MESSAGE,
   buildAppSheetPayload,
   runAppSheetPush,
   siteKey,
@@ -53,14 +53,41 @@ interface FakeOptions {
   /** Leave this child table out of the rebuilt list columns. */
   shortList?: string;
   products?: AppSheetResultRow[];
+  /** Replaces a table's template row(s), e.g. [] for an empty table. */
+  seed?: Partial<Record<AppSheetTable, AppSheetResultRow[]>>;
 }
 
+/**
+ * One row per table carrying every column the push writes, as a real app's
+ * existing rows do, so the column check passes unless a test changes it.
+ * The Product template is appended after any seeded products.
+ */
+const TEMPLATE_ROWS: Record<AppSheetTable, AppSheetResultRow> = {
+  Product: {
+    "Row ID": "tmpl-p", "Product Name": "Template Row", "Product Website": "", "Product Description": "",
+    Status: "Published", Notes: "", ACRs: "", Resources: "", Supports: "",
+  },
+  ACR: {
+    "Row ID": "tmpl-a", "Product ID": "tmpl-p", "ACR Name": "", "ACR URL": "", "Added to Site": "", "Prepared By": "",
+    Version: "", "Date Published": "", "Completed By": "", "Completed By URL": "", Information: "",
+  },
+  "Product Resource": { "Row ID": "tmpl-r", "Product Reference": "tmpl-p", Name: "", URL: "", Source: "", "Added to Site?": "" },
+  "Product Support": {
+    "Row ID": "tmpl-s", "Product ID": "tmpl-p", "Support Type": "", "Support Website Name": "", "Support Website URL": "",
+    "Support Email": "", "Added to Site?": "",
+  },
+};
+
+/** The four Finds every preview and apply makes first, in order. */
+const FINDS = ["Product Find", "ACR Find", "Product Resource Find", "Product Support Find"];
+
 function fakeAppSheet(opts: FakeOptions = {}) {
+  const seedOf = (t: AppSheetTable) => (opts.seed?.[t] ?? [TEMPLATE_ROWS[t]]).map((r) => ({ ...r }));
   const tables: Record<string, AppSheetResultRow[]> = {
-    Product: (opts.products ?? []).map((r) => ({ ...r })),
-    ACR: [],
-    "Product Resource": [],
-    "Product Support": [],
+    Product: [...(opts.products ?? []).map((r) => ({ ...r })), ...seedOf("Product")],
+    ACR: seedOf("ACR"),
+    "Product Resource": seedOf("Product Resource"),
+    "Product Support": seedOf("Product Support"),
   };
   const calls: Array<{ table: AppSheetTable; action: string; rows: Array<Record<string, string>> }> = [];
   let nextId = 1;
@@ -94,7 +121,7 @@ function fakeAppSheet(opts: FakeOptions = {}) {
 }
 
 function opts(fake: ReturnType<typeof fakeAppSheet>, entries: AppSheetEntry[]) {
-  return { entries, appId: APPSHEET_COPY_APP_ID, call: fake.call, sleep: fake.sleep, pauseMs: 7 };
+  return { entries, appId: "app-id-0001-abcdef", call: fake.call, sleep: fake.sleep, pauseMs: 7 };
 }
 
 // --- Builder ----------------------------------------------------------------
@@ -250,7 +277,9 @@ test("preview: name clash, website clash variants, and no double report", async 
     entryFor({ product_name: "Delta", product_website_url: "" }),
     entryFor({ product_name: "Epsilon", product_website_url: "https://epsilon.example.com" }),
   ];
-  const result = await runAppSheetPush({ mode: "preview", ...opts(fake, entries) });
+  const { target, columns, columnProblems, ...result } = await runAppSheetPush({ mode: "preview", ...opts(fake, entries) });
+  assert.ok(target && columns);
+  assert.deepEqual(columnProblems, []);
   assert.deepEqual(result, {
     toAdd: [
       { name: "Delta", acr: 0, res: 0, sup: 0 },
@@ -263,8 +292,8 @@ test("preview: name clash, website clash variants, and no double report", async 
     ],
     partial: [],
   });
-  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), ["Product Find"]);
-  assert.equal(fake.sleepCount(), 1);
+  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), FINDS);
+  assert.equal(fake.sleepCount(), 4);
 });
 
 test("urlFromAppSheet: plain, JSON string and object forms; malformed JSON is plain text", () => {
@@ -294,7 +323,8 @@ test("preview: website clash matches AppSheet's JSON string, object and plain UR
     entryFor({ product_name: "Plain", product_website_url: "http://plain.example.com/" }),
     entryFor({ product_name: "Broken", product_website_url: "https://broken.example.com" }),
   ];
-  const result = await runAppSheetPush({ mode: "preview", ...opts(fake, entries) });
+  const { target, columns, columnProblems, ...result } = await runAppSheetPush({ mode: "preview", ...opts(fake, entries) });
+  assert.ok(target && columns && columnProblems);
   assert.deepEqual(result, {
     toAdd: [{ name: "Broken", acr: 0, res: 0, sup: 0 }],
     skippedByName: [],
@@ -348,7 +378,7 @@ test("apply: writes in order with link columns set, records every Row ID, sleeps
   const result = await runAppSheetPush({ mode: "apply", ...opts(fake, entries) });
   assert.deepEqual(entries, before);
   assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action} ${c.rows.length}`), [
-    "Product Find 0",
+    ...FINDS.map((f) => `${f} 0`),
     "Product Add 1",
     "ACR Add 1",
     "Product Resource Add 2",
@@ -358,11 +388,11 @@ test("apply: writes in order with link columns set, records every Row ID, sleeps
     "Product Find 0",
   ]);
   assert.equal(fake.sleepCount(), fake.calls.length);
-  assert.equal(fake.calls[2].rows[0]["Product ID"], "rid-1");
-  assert.ok(fake.calls[3].rows.every((r) => r["Product Reference"] === "rid-1"));
-  assert.equal(fake.calls[4].rows[0]["Product ID"], "rid-1");
-  assert.equal(fake.calls[6].rows[0]["Product ID"], "rid-6");
-  assert.ok(!("Product ID" in fake.calls[1].rows[0]));
+  assert.equal(fake.calls[5].rows[0]["Product ID"], "rid-1");
+  assert.ok(fake.calls[6].rows.every((r) => r["Product Reference"] === "rid-1"));
+  assert.equal(fake.calls[7].rows[0]["Product ID"], "rid-1");
+  assert.equal(fake.calls[9].rows[0]["Product ID"], "rid-6");
+  assert.ok(!("Product ID" in fake.calls[4].rows[0]));
 
   assert.equal(result.ok, true);
   if (!result.ok) return;
@@ -385,7 +415,7 @@ test("apply: writes in order with link columns set, records every Row ID, sleeps
 });
 
 test("apply: a failure on a child Add returns ok false with the Row IDs created so far", async () => {
-  const fake = fakeAppSheet({ failOnCall: 4 });
+  const fake = fakeAppSheet({ failOnCall: 7 });
   const entries = [
     entryFor({ product_name: "One", ...FULL }),
     entryFor({ product_name: "Two", product_website_url: "https://two.example.com" }),
@@ -399,8 +429,8 @@ test("apply: a failure on a child Add returns ok false with the Row IDs created 
       { table: "ACR", rowId: "rid-2", name: "One" },
     ],
   });
-  assert.equal(fake.calls.length, 4);
-  assert.equal(fake.sleepCount(), 3);
+  assert.equal(fake.calls.length, 7);
+  assert.equal(fake.sleepCount(), 6);
 });
 
 test("apply: a partial product blocks all writes", async () => {
@@ -411,7 +441,7 @@ test("apply: a partial product blocks all writes", async () => {
   if (result.ok) return;
   assert.deepEqual(result.created, []);
   assert.deepEqual(result.partial, [{ name: "One", has: { acr: 0, res: 0, sup: 0 }, payload: { acr: 1, res: 2, sup: 1 } }]);
-  assert.deepEqual(fake.calls.map((c) => c.action), ["Find"]);
+  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), FINDS);
 });
 
 test("partial: a name clash with an AppSheet-origin row (no NERD marker) is skipped, never partial, and does not block apply", async () => {
@@ -440,7 +470,7 @@ test("partial: a name clash with an AppSheet-origin row (no NERD marker) is skip
   if (!result.ok) return;
   assert.deepEqual(result.added.map((a) => a.name), ["Fresh"]);
   assert.deepEqual(result.skippedByName, ["Native One", "Native Two", "Native Three", "Native Four"]);
-  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), ["Product Find", "Product Add", "Product Find"]);
+  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), [...FINDS, "Product Add", "Product Find"]);
 });
 
 test("partial: an 'Added from NERD' marker with different counts is partial and blocks apply", async () => {
@@ -461,7 +491,7 @@ test("partial: an 'Added from NERD' marker with different counts is partial and 
   if (result.ok) return;
   assert.deepEqual(result.partial, [{ name: "Earlier Load", has: { acr: 1, res: 0, sup: 0 }, payload: { acr: 1, res: 2, sup: 1 } }]);
   assert.deepEqual(result.created, []);
-  assert.deepEqual(fake.calls.map((c) => c.action), ["Find"]);
+  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), FINDS);
 });
 
 test("partial: a NERD marker with matching counts is skippedByName only", async () => {
@@ -470,7 +500,9 @@ test("partial: a NERD marker with matching counts is skippedByName only", async 
     { "Row ID": "old-2", "Product Name": "Complete Load", Notes: "Added from NERD bulk import (2026-11-23). Vendor: X.", ACRs: "a2", Resources: "r3,r4", Supports: "s2" },
   ];
   const entries = [entryFor({ product_name: "Complete Push", ...FULL }), entryFor({ product_name: "Complete Load", ...FULL })];
-  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ products }), entries) });
+  const { target, columns, columnProblems, ...preview } = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ products }), entries) });
+  assert.ok(target && columns);
+  assert.deepEqual(columnProblems, []);
   assert.deepEqual(preview, { toAdd: [], skippedByName: ["Complete Push", "Complete Load"], skippedByWebsite: [], partial: [] });
 });
 
@@ -485,14 +517,122 @@ test("apply: listMismatches reported when a list column comes back short", async
   ]);
 });
 
-test("a non-copy appId throws before any call", async () => {
+test("appId: any non-empty App Id is accepted; an empty one throws before any call", async () => {
+  const fake = fakeAppSheet();
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fake, [entryFor()]), appId: "00000000-0000-0000-0000-000000000000" });
+  assert.equal(preview.target.appIdTail, "000000");
   for (const mode of ["preview", "apply"] as const) {
-    const fake = fakeAppSheet();
-    await assert.rejects(
-      runAppSheetPush({ mode, ...opts(fake, [entryFor()]), appId: "00000000-0000-0000-0000-000000000000" } as never),
-      /test copy/,
-    );
-    assert.equal(fake.calls.length, 0);
-    assert.equal(fake.sleepCount(), 0);
+    const empty = fakeAppSheet();
+    await assert.rejects(runAppSheetPush({ mode, ...opts(empty, [entryFor()]), appId: "" } as never), /appId/);
+    assert.equal(empty.calls.length, 0);
+    assert.equal(empty.sleepCount(), 0);
   }
+});
+
+// --- Target summary and column check ----------------------------------------
+
+test("preview: target summary gives the App Id tail, Product row count and Status counts", async () => {
+  const fake = fakeAppSheet({
+    products: [
+      { "Row ID": "p1", "Product Name": "A", Status: "Published" },
+      { "Row ID": "p2", "Product Name": "B", Status: "Candidate" },
+      { "Row ID": "p3", "Product Name": "C", Status: "  " },
+      { "Row ID": "p4", "Product Name": "D" },
+    ],
+  });
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fake, [entryFor()]), appId: "abc-123456-tail99" });
+  assert.deepEqual(preview.target, {
+    appIdTail: "tail99",
+    productRows: 5,
+    statusCounts: [
+      { value: "(blank)", count: 2 },
+      { value: "Candidate", count: 1 },
+      { value: "Published", count: 2 },
+    ],
+  });
+  assert.ok(!JSON.stringify(preview).includes("abc-123456"), "the full App Id is never returned");
+});
+
+test("columns: all present passes; every table is reported with its row count", async () => {
+  const fake = fakeAppSheet();
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fake, [entryFor({ product_name: "One", ...FULL })]) });
+  assert.deepEqual(preview.columnProblems, []);
+  assert.deepEqual(
+    preview.columns.map((c) => [c.table, c.rows, c.required, c.verifiable, c.missing.length]),
+    [
+      ["Product", 1, true, true, 0],
+      ["ACR", 1, true, true, 0],
+      ["Product Resource", 1, true, true, 0],
+      ["Product Support", 1, true, true, 0],
+    ],
+  );
+});
+
+test("columns: a missing column blocks preview and apply, and apply writes nothing", async () => {
+  const { Version: _version, Information: _info, ...acrRow } = TEMPLATE_ROWS.ACR;
+  const seed = { ACR: [acrRow] };
+  const entries = [entryFor({ product_name: "One", ...FULL })];
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ seed }), entries) });
+  assert.deepEqual(preview.columns.find((c) => c.table === "ACR")?.missing, ["Version"]);
+  assert.deepEqual(preview.columnProblems, ["ACR: missing columns Version."]);
+
+  const fake = fakeAppSheet({ seed });
+  const result = await runAppSheetPush({ mode: "apply", ...opts(fake, entries) });
+  assert.deepEqual(result, {
+    ok: false,
+    error: `${COLUMNS_BLOCKED_MESSAGE} ACR: missing columns Version.`,
+    created: [],
+    columnProblems: ["ACR: missing columns Version."],
+  });
+  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), FINDS);
+});
+
+test("columns: only the first 25 rows are read for column names", async () => {
+  const { Version: _version, ...noVersion } = TEMPLATE_ROWS.ACR;
+  const seed = { ACR: [...Array.from({ length: 25 }, () => ({ ...noVersion })), { ...TEMPLATE_ROWS.ACR }] };
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ seed }), [entryFor({ product_name: "One", ...FULL })]) });
+  assert.deepEqual(preview.columnProblems, ["ACR: missing columns Version."]);
+  assert.equal(preview.columns.find((c) => c.table === "ACR")?.rows, 26);
+});
+
+test("columns: an empty table the push would write blocks with 'cannot verify'", async () => {
+  const seed = { "Product Support": [] };
+  const entries = [entryFor({ product_name: "One", ...FULL })];
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ seed }), entries) });
+  assert.deepEqual(preview.columnProblems, ["Product Support: cannot verify columns (no rows)."]);
+  const sup = preview.columns.find((c) => c.table === "Product Support");
+  assert.deepEqual(sup, { table: "Product Support", rows: 0, required: true, verifiable: false, missing: [] });
+
+  const fake = fakeAppSheet({ seed });
+  const result = await runAppSheetPush({ mode: "apply", ...opts(fake, entries) });
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.deepEqual(result.created, []);
+  assert.deepEqual(fake.calls.map((c) => c.action), ["Find", "Find", "Find", "Find"]);
+});
+
+test("columns: an empty table the push would not write does not block", async () => {
+  const seed = { ACR: [], "Product Resource": [] };
+  const entries = [entryFor({ product_name: "Support Only", support_contacts: [{ type: "email", value: "a@example.com" }] })];
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ seed }), entries) });
+  assert.deepEqual(preview.columnProblems, []);
+  assert.deepEqual(
+    preview.columns.map((c) => [c.table, c.required, c.verifiable]),
+    [
+      ["Product", true, true],
+      ["ACR", false, false],
+      ["Product Resource", false, false],
+      ["Product Support", true, true],
+    ],
+  );
+  const fake = fakeAppSheet({ seed });
+  const result = await runAppSheetPush({ mode: "apply", ...opts(fake, entries) });
+  assert.equal(result.ok, true);
+});
+
+test("columns: with nothing to add, no table is required", async () => {
+  const seed = { Product: [], ACR: [], "Product Resource": [], "Product Support": [] };
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ seed }), []) });
+  assert.deepEqual(preview.columnProblems, []);
+  assert.deepEqual(preview.target, { appIdTail: "abcdef", productRows: 0, statusCounts: [] });
 });

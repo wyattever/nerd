@@ -93,8 +93,8 @@ interface MessagesContextValue {
   /** Same as setCreateAction, for the first Candidates footer button,
    *  "Import Candidates". Pass `null` to unregister. */
   setBulkImportAction: (action: (() => void) | null) => void;
-  /** Same again, for the third Candidates footer button, "Push to AppSheet
-   *  copy". Pass `null` to unregister. */
+  /** Same again, for the second Candidates footer button, "Push to
+   *  AppSheet". Pass `null` to unregister. */
   setAppSheetPushAction: (action: (() => void) | null) => void;
   /** Promote-live confirmations, rendered in the Messages footer below. One
    *  entry per "Update Stored Data" press: a `promote` entry carrying the
@@ -350,7 +350,7 @@ export function IntegratedListPanel({ items, baseRoute, activeMode, activeCatego
               onClick={() => appSheetPushAction?.()}
               className="mt-2 w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              Push to AppSheet copy
+              Push to AppSheet
             </button>
           )}
           {activeMode === "editor" && activeCategory === "vendors" && (

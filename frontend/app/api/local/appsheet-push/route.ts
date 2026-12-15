@@ -1,15 +1,18 @@
 // frontend/app/api/local/appsheet-push/route.ts
 /**
- * Push saved Candidates to the AppSheet TEST COPY. POST { mode, key }:
- * "preview" checks which Candidates are already in the copy; "apply" adds
- * only the ones that are not. Reads the stored "candidate" document (no
- * Firestore writes) and calls AppSheet through lib/server/appsheet-push-http.ts.
+ * Push saved Candidates to the AppSheet app the user names. POST
+ * { mode, key, appId }: "preview" identifies the target app, checks its
+ * columns and which Candidates are already in it; "apply" adds only the
+ * ones that are not. Reads the stored "candidate" document (no Firestore
+ * writes) and calls AppSheet through lib/server/appsheet-push-http.ts.
  *
- * Every decision lives in lib/server/appsheet-push.ts (locked to the copy
- * app id); this handler only authenticates, parses, reads and responds.
+ * Every decision lives in lib/server/appsheet-push.ts; this handler only
+ * authenticates, parses, reads and responds.
  *
- * The key is used for this request only. It is never logged, echoed,
- * stored or put in a URL; the request body is never logged. An AppSheet
+ * The key and App Id are used for this request only. Neither is ever
+ * logged, echoed or stored; the App Id appears only in the AppSheet request
+ * path (the preview returns its last 6 characters), the key only in the
+ * request header, and the request body is never logged. An AppSheet
  * failure during apply is a 200 with ok:false (the run happened, and the
  * body lists every Row ID created before the stop).
  */
@@ -17,18 +20,15 @@
 import { assertSession } from "@/lib/server/session";
 import { DocumentNotFoundError, readRaw } from "@/lib/server/documents";
 import {
-  APPSHEET_COPY_APP_ID,
   buildAppSheetPayload,
   runAppSheetPush,
-  type AppSheetCall,
   type AppSheetCandidateInput,
   type AppSheetEntry,
 } from "@/lib/server/appsheet-push";
 import {
-  AppSheetHttpError,
-  KEY_REJECTED_ERROR,
   createAppSheetCall,
   parseAppSheetPushRequest,
+  withStatusMessages,
   type AppSheetPushApplyBody,
   type AppSheetPushPreviewBody,
 } from "@/lib/server/appsheet-push-http";
@@ -50,18 +50,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Replaces a 403 from AppSheet with a message that says what to do about it. */
-function withKeyRejection(call: AppSheetCall): AppSheetCall {
-  return async (...args) => {
-    try {
-      return await call(...args);
-    } catch (err) {
-      if (err instanceof AppSheetHttpError && err.status === 403) throw new Error(KEY_REJECTED_ERROR);
-      throw err;
-    }
-  };
-}
-
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export async function POST(request: Request): Promise<Response> {
@@ -79,7 +67,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.ok) {
     return jsonResponse({ error: parsed.error }, 400);
   }
-  const { mode, key } = parsed.request;
+  const { mode, key, appId } = parsed.request;
 
   let data: string;
   try {
@@ -106,8 +94,8 @@ export async function POST(request: Request): Promise<Response> {
 
   const options = {
     entries,
-    appId: APPSHEET_COPY_APP_ID,
-    call: withKeyRejection(createAppSheetCall({ appId: APPSHEET_COPY_APP_ID, key })),
+    appId,
+    call: withStatusMessages(createAppSheetCall({ appId, key })),
     sleep,
     pauseMs: PAUSE_MS,
   };

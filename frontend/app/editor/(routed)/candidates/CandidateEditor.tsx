@@ -201,7 +201,7 @@ export function CandidateEditor({
     return () => setBulkImportAction(null);
   }, [setBulkImportAction, isDirty, setStatusMessage]);
 
-  // "Push to AppSheet copy", registered the same way. Allowed with unsaved
+  // "Push to AppSheet", registered the same way. Allowed with unsaved
   // edits: the push reads the saved data and changes nothing in NERD.
   // AppSheetPushModal returns focus to the footer button itself.
   useEffect(() => {
