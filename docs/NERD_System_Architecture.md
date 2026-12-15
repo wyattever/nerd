@@ -53,7 +53,7 @@ The system utilizes a scalable, asynchronous architecture on Google Cloud Run.
 
 ### A. Import Data (current, active)
 
-Paste a Gemini-Gem-generated Markdown research draft into the UI; `POST /ingest/draft` runs it through `nerd_core/pipeline.py`'s `validate_draft()` (link validation → parse → adaptive resource validation → ACR plausibility check) and returns a `ListingData` plus diagnostics. The result loads into the same editor surface a live research run would use — `ImportDataModal.tsx` is the only new UI surface; everything downstream (section editors, Copy/Download HTML, Save Candidate) is shared. Full spec: `docs/nerd-import-data-architecture-v4.md`.
+Paste a Gemini-Gem-generated Markdown research draft into the UI; `POST /ingest/draft` runs it through `nerd_core/pipeline.py`'s `validate_draft()` (link validation → parse → adaptive resource validation → ACR plausibility check) and returns a `ListingData` plus diagnostics. The result loads into the same editor surface a live research run would use; everything downstream (section editors, Copy/Download HTML, Save Candidate) is shared. Full spec: `docs/nerd-import-data-architecture-v4.md`.
 
 ### B. Generate Listing — Two-Stage Research (deferred)
 
