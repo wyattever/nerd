@@ -15,6 +15,7 @@ import {
   buildAppSheetPayload,
   runAppSheetPush,
   siteKey,
+  urlFromAppSheet,
   type AppSheetCall,
   type AppSheetCandidateInput,
   type AppSheetEntry,
@@ -98,7 +99,7 @@ function opts(fake: ReturnType<typeof fakeAppSheet>, entries: AppSheetEntry[]) {
 
 // --- Builder ----------------------------------------------------------------
 
-test("builder: product fields and Notes wording use the UTC date of now", () => {
+test("builder: product fields and Notes wording use the America/Denver date of now", () => {
   const e = entryFor();
   assert.equal(e.name, "Fixture Product");
   assert.deepEqual(e.product, {
@@ -112,6 +113,20 @@ test("builder: product fields and Notes wording use the UTC date of now", () => 
   assert.equal(bare.product["Product Website"], "");
   assert.equal(bare.product["Product Description"], "");
   assert.equal(bare.product.Notes, "Pushed from NERD on 2026-12-01. Vendor: unknown.");
+});
+
+test("builder: Notes date is the America/Denver calendar date, not UTC", () => {
+  const [e] = buildAppSheetPayload([candidate()], new Date("2026-12-15T00:32:00Z"));
+  assert.equal(e.product.Notes, "Pushed from NERD on 2026-12-14. Vendor: Fixture Vendor.");
+  const [summer] = buildAppSheetPayload([candidate()], new Date("2026-07-02T05:59:00Z"));
+  assert.equal(summer.product.Notes, "Pushed from NERD on 2026-07-01. Vendor: Fixture Vendor.");
+});
+
+test("builder: an empty, blank or NULL vendor_name is unknown in Notes", () => {
+  for (const vendor_name of ["", "   ", "NULL", "null", " Null ", undefined, null]) {
+    assert.equal(entryFor({ vendor_name }).product.Notes, "Pushed from NERD on 2026-12-01. Vendor: unknown.", String(vendor_name));
+  }
+  assert.equal(entryFor({ vendor_name: "Nullsoft" }).product.Notes, "Pushed from NERD on 2026-12-01. Vendor: Nullsoft.");
 });
 
 test("builder: Prepared By is External only when an auditor is named", () => {
@@ -250,6 +265,46 @@ test("preview: name clash, website clash variants, and no double report", async 
   });
   assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), ["Product Find"]);
   assert.equal(fake.sleepCount(), 1);
+});
+
+test("urlFromAppSheet: plain, JSON string and object forms; malformed JSON is plain text", () => {
+  assert.equal(urlFromAppSheet("https://a.example.com/x"), "https://a.example.com/x");
+  assert.equal(urlFromAppSheet(' {"Url":"https://a.example.com/x","LinkText":"A"} '), "https://a.example.com/x");
+  assert.equal(urlFromAppSheet('{"Url":"","LinkText":"https://b.example.com"}'), "https://b.example.com");
+  assert.equal(urlFromAppSheet({ Url: "https://c.example.com", LinkText: "C" }), "https://c.example.com");
+  assert.equal(urlFromAppSheet({ Url: " ", LinkText: "https://d.example.com" }), "https://d.example.com");
+  assert.equal(urlFromAppSheet('{"Url": broken'), '{"Url": broken');
+  assert.equal(urlFromAppSheet("[1,2]"), "[1,2]");
+  assert.equal(urlFromAppSheet('{"Other":1}'), "");
+  for (const v of [null, undefined, 42, ["https://e.example.com"], {}]) assert.equal(urlFromAppSheet(v), "");
+});
+
+test("preview: website clash matches AppSheet's JSON string, object and plain URL forms", async () => {
+  const fake = fakeAppSheet({
+    products: [
+      { "Row ID": "old-1", "Product Name": "TEACH", "Product Website": '{"Url":"https://www.pblworks.example.org/teach","LinkText":"https://www.pblworks.example.org/teach"}' },
+      { "Row ID": "old-2", "Product Name": "Obj Original", "Product Website": { Url: "http://obj.example.com/home/", LinkText: "Obj" } },
+      { "Row ID": "old-3", "Product Name": "Plain Original", "Product Website": "https://www.plain.example.com" },
+      { "Row ID": "old-4", "Product Name": "Broken Original", "Product Website": '{"Url": "https://broken.example.com' },
+    ],
+  });
+  const entries = [
+    entryFor({ product_name: "PBLWorks TEACH", product_website_url: "pblworks.example.org/teach/" }),
+    entryFor({ product_name: "Obj", product_website_url: "https://www.obj.example.com/home" }),
+    entryFor({ product_name: "Plain", product_website_url: "http://plain.example.com/" }),
+    entryFor({ product_name: "Broken", product_website_url: "https://broken.example.com" }),
+  ];
+  const result = await runAppSheetPush({ mode: "preview", ...opts(fake, entries) });
+  assert.deepEqual(result, {
+    toAdd: [{ name: "Broken", acr: 0, res: 0, sup: 0 }],
+    skippedByName: [],
+    skippedByWebsite: [
+      { name: "PBLWorks TEACH", existing: "TEACH" },
+      { name: "Obj", existing: "Obj Original" },
+      { name: "Plain", existing: "Plain Original" },
+    ],
+    partial: [],
+  });
 });
 
 /** Notes as written by buildAppSheetPayload: marks a row NERD pushed. */
