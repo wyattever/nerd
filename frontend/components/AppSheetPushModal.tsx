@@ -20,9 +20,15 @@
  *   done      --Close-->   closed
  *
  * The App Id and key live only in this component's state: they are sent
- * in the POST body and nowhere else, never stored, and cleared on close
- * (the dialog also unmounts on close, so every open starts with empty
- * fields).
+ * in the POST body and nowhere else, never stored, and reset on close (the
+ * key cleared, the App Id back to the default; the dialog also unmounts on
+ * close, so every open starts that way).
+ *
+ * The App Id field starts at DEFAULT_APPSHEET_APP_ID (lib/appsheet-defaults.ts,
+ * the AppSheet test copy) and stays editable; the key field always starts
+ * empty. Both fields carry non-credential names, autocomplete="off" (App Id)
+ * or "new-password" (key), and data-1p-ignore / data-lpignore, so browsers
+ * and password managers do not treat the pair as a login form and fill it.
  *
  * Dialog, focus and busy-state patterns follow ImportCandidatesModal.tsx:
  * a native <dialog> opened with showModal and named by aria-labelledby;
@@ -44,6 +50,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { CreatedRow, ListMismatch, TableColumnCheck } from "@/lib/server/appsheet-push";
 import type { AppSheetPushApplyBody, AppSheetPushPreviewBody } from "@/lib/server/appsheet-push-http";
+import { DEFAULT_APPSHEET_APP_ID } from "@/lib/appsheet-defaults";
 
 // Mirrors the private class constants in ImportCandidatesModal.tsx; keep in step.
 const FOCUS_RING = "focus:outline-none focus:ring-2 focus:ring-blue-700 focus:ring-offset-2";
@@ -157,7 +164,7 @@ function columnText(c: TableColumnCheck): string {
 
 export function AppSheetPushModal({ isOpen, onClose }: AppSheetPushModalProps) {
   if (!isOpen) return null;
-  // Mounted fresh on every open, so each open starts with empty fields.
+  // Mounted fresh on every open, so each open starts with the default App Id and an empty key.
   return <AppSheetPushDialog onClose={onClose} />;
 }
 
@@ -176,7 +183,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
     phaseRef.current = phase;
   }, [phase]);
 
-  const [appId, setAppId] = useState("");
+  const [appId, setAppId] = useState(DEFAULT_APPSHEET_APP_ID);
   const [key, setKey] = useState("");
   const [preview, setPreview] = useState<AppSheetPushPreviewBody | null>(null);
   const [result, setResult] = useState<AppSheetPushApplyBody | null>(null);
@@ -219,7 +226,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
       if (phaseRef.current === "pushing") event.preventDefault();
     };
     const handleClose = () => {
-      setAppId("");
+      setAppId(DEFAULT_APPSHEET_APP_ID);
       setKey("");
       const opener = openerRef.current;
       if (opener && opener.isConnected) opener.focus();
@@ -378,8 +385,11 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
           <input
             id={appIdId}
             ref={appIdRef}
+            name="appsheet-app-id"
             type="text"
             autoComplete="off"
+            data-1p-ignore
+            data-lpignore="true"
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -397,8 +407,11 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
           <input
             id={keyId}
             ref={keyRef}
+            name="appsheet-api-key"
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
+            data-1p-ignore
+            data-lpignore="true"
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"

@@ -26,7 +26,7 @@ type ChildTable = typeof T_ACR | typeof T_RES | typeof T_SUP;
 type ChildKey = "acr" | "res" | "sup";
 
 /** Column on each child table that holds the parent Product's Row ID. */
-const LINK: Readonly<Record<ChildTable, string>> = {
+export const LINK: Readonly<Record<ChildTable, string>> = {
   [T_ACR]: "Product ID",
   [T_RES]: "Product Reference",
   [T_SUP]: "Product ID",
@@ -230,7 +230,7 @@ export type AppSheetResultRow = Record<string, unknown>;
  */
 export type AppSheetCall = (
   table: AppSheetTable,
-  action: "Find" | "Add",
+  action: "Find" | "Add" | "Delete",
   rows: ReadonlyArray<Record<string, string>>,
   properties?: Record<string, string>,
 ) => Promise<AppSheetResultRow[]>;
