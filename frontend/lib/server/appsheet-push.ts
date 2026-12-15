@@ -126,6 +126,26 @@ export function convertVersion(original: string): { version: string; changed: bo
   return { version: text, changed: false };
 }
 
+/** The vendor for Notes: empty, whitespace or (case-insensitively) the legacy "NULL" is unknown. */
+function vendorOf(value: string | null | undefined): string {
+  const text = nonEmpty(value);
+  return !text || text.toUpperCase() === "NULL" ? "unknown" : (value as string);
+}
+
+const DENVER_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Denver",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** The calendar date of `now` in America/Denver, as YYYY-MM-DD. */
+function denverDay(now: Date): string {
+  const parts = DENVER_DAY.formatToParts(now);
+  const part = (type: "year" | "month" | "day") => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 function buildEntry(c: AppSheetCandidateInput, day: string): AppSheetEntry {
   const conversions: string[] = [];
   const product: AppSheetRow = {
@@ -133,7 +153,7 @@ function buildEntry(c: AppSheetCandidateInput, day: string): AppSheetEntry {
     "Product Website": c.product_website_url || "",
     "Product Description": c.product_description || "",
     Status: "Candidate",
-    Notes: `Pushed from NERD on ${day}. Vendor: ${c.vendor_name || "unknown"}.`,
+    Notes: `Pushed from NERD on ${day}. Vendor: ${vendorOf(c.vendor_name)}.`,
   };
 
   const acr: AppSheetRow[] = (c.acr_reports ?? []).map((a) => {
@@ -190,10 +210,10 @@ function buildEntry(c: AppSheetCandidateInput, day: string): AppSheetEntry {
   return { name: c.product_name, product, acr, res, sup, conversions };
 }
 
-/** One AppSheet entry per candidate, in input order. `now` dates the Notes column (UTC). */
+/** One AppSheet entry per candidate, in input order. `now` dates the Notes column (America/Denver calendar date). */
 export function buildAppSheetPayload(candidates: ReadonlyArray<AppSheetCandidateInput>, now: Date): AppSheetEntry[] {
   if (Number.isNaN(now.getTime())) throw new Error("buildAppSheetPayload: `now` is not a valid date.");
-  const day = now.toISOString().slice(0, 10);
+  const day = denverDay(now);
   return candidates.map((c) => {
     if (typeof c.product_name !== "string" || !c.product_name.trim()) {
       throw new Error("buildAppSheetPayload: a candidate has no product_name.");
@@ -292,6 +312,32 @@ export function siteKey(url: string | null | undefined): string {
   return host + path.replace(/\/+$/, "");
 }
 
+/**
+ * The URL in an AppSheet Url column. A Find returns it either as a plain
+ * URL or as a JSON object {"Url": ..., "LinkText": ...} (encoded as a
+ * string, or already parsed); Url wins, LinkText is the fallback. A string
+ * that does not parse as such an object is treated as a plain URL. Anything
+ * else gives "".
+ */
+export function urlFromAppSheet(value: unknown): string {
+  let v: unknown = value;
+  if (typeof v === "string") {
+    const text = v.trim();
+    if (!text.startsWith("{")) return text;
+    try {
+      v = JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return text;
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return "";
+  const o = v as Record<string, unknown>;
+  const url = typeof o.Url === "string" ? o.Url.trim() : "";
+  if (url) return url;
+  return typeof o.LinkText === "string" ? o.LinkText.trim() : "";
+}
+
 function nameKeyOf(value: unknown): string {
   return String(value ?? "").trim().toLowerCase();
 }
@@ -350,7 +396,7 @@ export function classifyEntries(
   for (const r of existing) byName.set(nameKeyOf(r["Product Name"]), r);
   const sites = new Map<string, string>();
   for (const r of existing) {
-    const k = siteKey(typeof r["Product Website"] === "string" ? r["Product Website"] : "");
+    const k = siteKey(urlFromAppSheet(r["Product Website"]));
     if (k && !sites.has(k)) sites.set(k, String(r["Product Name"] ?? ""));
   }
 
