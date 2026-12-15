@@ -7,12 +7,13 @@ still-gated "Added to Site" page, meaningless (and actively cleaned up on
 promotion, see app/api/local/passwords/route.ts's DELETE) once a product
 is publicly live.
 
-Only needed because passwords are normally generated at Import Candidate
-time (see frontend/app/editor/(routed)/candidates/CandidateEditor.tsx's
-handleImport) and for promote-live's not_tracked stubs -- anything
-already in candidate.json/added.json before import-time generation
-shipped has no password yet, and re-importing a candidate isn't possible
-(handleImport blocks on a duplicate slug). Passwords are not immutable:
+Only needed because passwords for imported Candidates are normally
+created by Import Candidates (bulk import), in the same transaction as
+the import (see frontend/lib/server/candidate-import.ts), and for
+promote-live's not_tracked stubs -- anything already in
+candidate.json/added.json before import-time generation shipped has no
+password yet, and re-importing a candidate isn't possible (Import
+Candidates blocks an exact duplicate). Passwords are not immutable:
 either editor's Password field (frontend/components/PasswordField.tsx)
 can set one by hand via PUT /api/local/passwords, creating the row if
 absent. This script is the one-off catch-up for that pre-existing set;

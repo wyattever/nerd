@@ -197,7 +197,6 @@ nerd/
 │   │   ├── tables/page.tsx            # /tables (its /tables/published child route is retired, see §3.E/§3.F)
 │   │   └── users/                     # /users (page.tsx + layout.tsx)
 │   ├── components/
-│   │   ├── ImportDataModal.tsx
 │   │   ├── ListingCard.tsx
 │   │   ├── ResearcherTable.tsx / AppsheetSortableTable.tsx
 │   │   ├── SectionEditor.tsx
