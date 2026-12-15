@@ -13,8 +13,9 @@ function escapeHtml(str: string): string {
 
 // last_updated is not uniformly shaped: the published snapshot already
 // carries a human-readable "March 20, 2026" string, while records created
-// through ImportJsonModal's boilerplate fill get `new Date().toISOString()`
-// (see ImportJsonModal.tsx). Both parse via the Date constructor, so this
+// through Import Candidates' boilerplate fill get `new Date().toISOString()`
+// (see ImportCandidatesModal.tsx and applyBoilerplateDefaults in
+// lib/candidate-import.ts). Both parse via the Date constructor, so this
 // normalizes either shape to one display format rather than assuming one or
 // the other. An unparseable value (empty string already filtered by the
 // `listing.last_updated ?` check below; anything else malformed) falls back

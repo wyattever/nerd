@@ -16,9 +16,8 @@
  * deliberate: it's the same "no leaked draft between records" property the
  * legacy monolith got from `key={selected.slug}` on its field-editor
  * modals, just extended to the whole editor instead of one modal at a time.
- * `activeSlug` itself is settable, though -- see handleImport's own comment
- * for why a just-imported (not-yet-saved) record needs that instead of an
- * actual navigation.
+ * `activeSlug` is held in state seeded from `slug` and never changes
+ * within a mount.
  *
  * Delete and promote (`handlePromoteToAdded`) both navigate back to the
  * bare /editor/candidates leaf on success via router.push -- unlike the
@@ -38,7 +37,6 @@ import { PublishedVendorResourcesEditor } from "@/components/PublishedVendorReso
 import { PublishedOtherResourcesEditor } from "@/components/PublishedOtherResourcesEditor";
 import { PublishedSupportEditor } from "@/components/PublishedSupportEditor";
 import { PublishedAcrEditor } from "@/components/PublishedAcrEditor";
-import { ImportJsonModal } from "@/components/ImportJsonModal";
 import { ImportCandidatesModal } from "@/components/ImportCandidatesModal";
 import { AppSheetPushModal } from "@/components/AppSheetPushModal";
 import type { CandidateImportAppliedBody } from "@/lib/server/candidate-import";
@@ -122,7 +120,7 @@ export function CandidateEditor({
   const [etag, setEtag] = useState<string | null>(initialEtag);
 
   // Fetched once per mount, not per record. Kept current locally by
-  // handleImport's POST and PasswordField's onSaved (see both below).
+  // PasswordField's onSaved and reloaded after an import (see both below).
   const [passwordRecords, setPasswordRecords] = useState<PasswordRecord[]>([]);
   // Stays false if the fetch fails: now that the field is editable, an
   // unknown stored value must not be overwritable blind.
@@ -148,14 +146,8 @@ export function CandidateEditor({
   }, []);
 
   // Initialized from the `slug` route param, same value on every fresh
-  // mount -- but tracked as its own state (rather than reading `slug`
-  // directly) so handleImport can select a just-imported record locally.
-  // A real navigation to that record's [slug] route would force
-  // [slug]/page.tsx's Server Component to re-read getCandidates() from
-  // disk, which doesn't have it yet (import is deliberately
-  // not-yet-saved), producing that page's own "Record not found" state
-  // instead of the review view. See handleImport below.
-  const [activeSlug, setActiveSlug] = useState(slug);
+  // mount; read-only (selecting another record is a real navigation).
+  const [activeSlug] = useState(slug);
 
   // Plain state, not a ref-vs-baseline comparison read during render --
   // this repo's eslint-plugin-react-hooks config (the React Compiler
@@ -170,7 +162,7 @@ export function CandidateEditor({
     setIsDirty(true);
   }, []);
 
-  const { setStatusMessage, setSaveError, setCreateAction, setBulkImportAction, setAppSheetPushAction } = useMessages();
+  const { setStatusMessage, setSaveError, setBulkImportAction, setAppSheetPushAction } = useMessages();
   const [isSaving, startSaveTransition] = useTransition();
 
   const [isHeaderEditorOpen, setIsHeaderEditorOpen] = useState(false);
@@ -178,7 +170,6 @@ export function CandidateEditor({
   const [isOtherResourcesEditorOpen, setIsOtherResourcesEditorOpen] = useState(false);
   const [isSupportEditorOpen, setIsSupportEditorOpen] = useState(false);
   const [isAcrEditorOpen, setIsAcrEditorOpen] = useState(false);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isBulkImportModalOpen, setIsBulkImportModalOpen] = useState(false);
   const [isAppSheetPushModalOpen, setIsAppSheetPushModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -192,24 +183,17 @@ export function CandidateEditor({
   const deleteCandidateButtonRef = useRef<HTMLButtonElement>(null);
   const codeButtonRef = useRef<HTMLButtonElement>(null);
 
-  // "Import Candidate" now renders in IntegratedListPanel.tsx's sidebar
-  // footer (Phase 4.14) -- this component still owns the modal and its
-  // handlers (the import target array/slug are local state here), so it
-  // registers a trigger callback into the shared MessagesContext for the
-  // footer button to call, and unregisters it on unmount/record change so
-  // a stale handler from a previous record can't linger.
-  useEffect(() => {
-    setCreateAction(() => () => setIsImportModalOpen(true));
-    return () => setCreateAction(null);
-  }, [setCreateAction]);
-
-  // "Bulk Import Candidates", registered the same way. A bulk import
+  // "Import Candidates" renders in IntegratedListPanel.tsx's sidebar
+  // footer (Phase 4.14) -- this component owns the modal and its handlers,
+  // so it registers a trigger callback into the shared MessagesContext for
+  // the footer button to call, and unregisters it on unmount/record change
+  // so a stale handler from a previous record can't linger. An import
   // reloads products from the server, so it is refused while there are
   // unsaved edits rather than silently discarding them.
   useEffect(() => {
     setBulkImportAction(() => () => {
       if (isDirty) {
-        setStatusMessage("Save or discard your changes before a bulk import.");
+        setStatusMessage("Save or discard your changes before importing.");
         return;
       }
       setIsBulkImportModalOpen(true);
@@ -244,9 +228,9 @@ export function CandidateEditor({
 
   // Matched by exact product_name, same convention as VENDORS_REGISTRY's
   // lookup above. Undefined (field blank) when the product has no row yet.
-  // Shown and edited through PasswordField; in this editor a password is
-  // generated only by handleImport's POST below -- PasswordField's PUT sets
-  // the exact value typed.
+  // Shown and edited through PasswordField. A password is generated by
+  // Import Candidates on the server (lib/server/candidate-import.ts);
+  // PasswordField's PUT sets the exact value typed.
   const password = useMemo(
     () => (selected ? passwordRecords.find((p) => p.product_name === selected.product_name) : undefined),
     [selected, passwordRecords]
@@ -322,66 +306,6 @@ export function CandidateEditor({
   const handleCodeModalClosed = useCallback(() => {
     setIsCodeModalOpen(false);
     codeButtonRef.current?.focus();
-  }, []);
-
-  const handleImport = useCallback(
-    async (record: PublishedProductRecord) => {
-      if (products.some((p) => p.slug === record.slug)) {
-        setStatusMessage(`Cannot import: slug "${record.slug}" already exists in the candidate list.`);
-        return;
-      }
-      // Every freshly imported candidate starts the tracking workflow at
-      // "Gathering" -- matches the Tracking > Status select's own option
-      // value below, overriding whatever the pasted JSON happened to carry
-      // (if anything) rather than only filling it in when absent.
-      const importedRecord = { ...record, tracking_status: "Gathering" };
-
-      // Password generation happens HERE, at import time -- not lazily on
-      // view -- via POST /api/local/passwords (get-or-create: an existing
-      // row for this product_name is returned unchanged), persisted to the
-      // `passwords` document immediately, independent of whether this
-      // candidate itself is ever saved. Non-blocking: a failure here
-      // shouldn't stop the import, just leave the Password field blank; a
-      // value can then be entered through PasswordField (its PUT creates
-      // the row).
-      try {
-        const res = await fetch("/api/local/passwords", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ product_name: record.product_name, vendor_name: record.vendor_name }),
-        });
-        if (res.ok) {
-          const { record: passwordRecord } = (await res.json()) as { record: PasswordRecord };
-          setPasswordRecords((prev) =>
-            prev.some((p) => p.product_name === passwordRecord.product_name) ? prev : [...prev, passwordRecord]
-          );
-        }
-      } catch {
-        // Degrades to a blank Password field -- see the comment above.
-      }
-
-      updateProducts((prev) => [...prev, importedRecord].sort((a, b) => a.product_name.localeCompare(b.product_name)));
-      setStatusMessage(`Imported "${importedRecord.product_name}" into the candidate list (not yet saved to disk).`);
-      // selected/listing (the viewer below) are derived from activeSlug, not
-      // from `products` state -- without this, the import lands in
-      // `products` (which is why Save Candidate works) but the viewer keeps
-      // showing whatever record was already selected. A real router.push
-      // here would fix that too, EXCEPT [slug]/page.tsx's Server Component
-      // re-reads getCandidates() from disk on every navigation to a new
-      // slug, and this record isn't there yet -- it would render that
-      // page's own "Record not found" instead of the review view. Updating
-      // just the address bar (not Next's router) keeps this component
-      // mounted with its in-memory `products` intact.
-      setActiveSlug(record.slug);
-      window.history.pushState(null, "", `/editor/candidates/${record.slug}`);
-    },
-    [products, setStatusMessage, updateProducts]
-  );
-  const handleImportModalClosed = useCallback(() => {
-    setIsImportModalOpen(false);
-    // No local button to refocus anymore -- the trigger now lives in
-    // IntegratedListPanel.tsx's sidebar footer (Phase 4.14). Browser
-    // default focus-on-close applies instead.
   }, []);
 
   const handleBulkImportModalClosed = useCallback(() => {
@@ -616,8 +540,8 @@ export function CandidateEditor({
           </label>
 
           {/* Editable vendor-review password -- see PasswordField.tsx. The
-              key includes product_name, so a record switch via activeSlug
-              (handleImport) remounts it, and passwordsLoaded, so it
+              key includes product_name, so a record switch remounts it,
+              and passwordsLoaded, so it
               re-initializes from the stored value once the fetch resolves. */}
           <PasswordField
             key={`${selected.product_name}:${passwordsLoaded}`}
@@ -708,7 +632,6 @@ export function CandidateEditor({
       {isAcrEditorOpen ? (
         <PublishedAcrEditor key={selected.slug} record={selected} onSave={handleAcrSave} onClose={handleAcrEditorClosed} />
       ) : null}
-      {isImportModalOpen ? <ImportJsonModal onImport={handleImport} onClose={handleImportModalClosed} /> : null}
       <ImportCandidatesModal
         isOpen={isBulkImportModalOpen}
         onClose={handleBulkImportModalClosed}

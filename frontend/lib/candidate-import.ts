@@ -3,8 +3,8 @@
 /**
  * Pure helpers for importing Candidate records from pasted research results.
  *
- * - applyBoilerplateDefaults: the boilerplate auto-fill shared by the
- *   single-record Import Candidate modal (ImportJsonModal) and bulk import.
+ * - applyBoilerplateDefaults: the boilerplate auto-fill Import Candidates
+ *   (ImportCandidatesModal.tsx, via lib/server/candidate-import.ts) applies.
  * - parsePaste: splits a paste holding one or more JSON values (bare
  *   records, arrays of records, or a batch envelope, optionally wrapped in
  *   code fences) into numbered entries, each either a record or an error.

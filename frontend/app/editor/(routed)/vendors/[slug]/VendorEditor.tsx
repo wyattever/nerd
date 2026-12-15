@@ -49,7 +49,7 @@ export function VendorEditor({ record: initialRecord, existingVendorNames = [] }
 
   // "Add Vendor" now renders in IntegratedListPanel.tsx's sidebar footer
   // (Phase 4.15) -- see CandidateEditor.tsx's identical pattern for
-  // "Import Candidate". This component still owns the modal and its
+  // "Import Candidates". This component still owns the modal and its
   // handlers, so it registers a trigger callback into the shared
   // MessagesContext for the footer button to call, and unregisters it on
   // unmount so a stale handler from a previous record can't linger.
@@ -204,9 +204,8 @@ export function VendorEditor({ record: initialRecord, existingVendorNames = [] }
     });
   }, [record, saveToServer]);
 
-  // Stages the new vendor as this component's displayed record -- same
-  // "not yet saved to disk" deferred pattern as CandidateEditor.tsx's
-  // handleImport (see that file for the full rationale). No network call
+  // Stages the new vendor as this component's displayed record, "not yet
+  // saved to disk" (a deferred draft). No network call
   // here: the draft is only committed to vendors.json when the user
   // explicitly clicks "Save vendor" below, via the same saveToServer used
   // for editing an existing record, gated by isNewVendorDraft (see that

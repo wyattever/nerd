@@ -95,20 +95,24 @@ Introduced to replace three separate, inconsistent surfaces — the 1000+ line l
 Adds several Candidates at once from research results, previewed and then written in one Firestore transaction.
 
 * **Research**: done in the **Candidate Researcher**, a Claude Project whose instructions are `prompts/candidate-research-instructions.md`. One product per chat; researchers run several chats in parallel browser tabs. Each run returns one product record as a single fenced JSON code block.
-* **Paste**: on `/editor/candidates`, the **Bulk Import Candidates** button (a second sidebar footer button, under the unchanged single **Import Candidate**) opens `ImportCandidatesModal.tsx`. The researcher pastes one or more outputs, concatenated. The parser accepts bare records, arrays of records and a `nerd-candidate-batch` (version 1) envelope, with or without code fences, up to 25 records and 500 KB. Text that is not JSON, invalid JSON and an unterminated record become numbered error entries rather than being dropped.
+* **Paste**: on `/editor/candidates`, the **Import Candidates** button (the first sidebar footer button; the single-record Import Candidate path is retired) opens `ImportCandidatesModal.tsx`. The researcher pastes one or more outputs, concatenated. The parser accepts bare records, arrays of records and a `nerd-candidate-batch` (version 1) envelope, with or without code fences, up to 25 records and 500 KB. Text that is not JSON, invalid JSON and an unterminated record become numbered error entries rather than being dropped.
 * **Preview and apply**: **Check** sends `POST /api/local/candidate-import` with `mode: "preview"`; **Import** sends `mode: "apply"` with the selected slugs and the preview's version tokens. Both modes read `candidate`, `tracking`, `passwords`, `added` and `published` in one `transactDocuments` transaction and run the same pure decision (`decideCandidateImport`). A token that no longer matches its document's etag returns 409 with a fresh preview and nothing written.
-* **Per-record status**: each record is normalized first (slug normalized, with a warning when it changes; `tracking_*` fields stripped; the Import Candidate boilerplate defaults applied) and validated with `validateProductRecord`.
+* **Per-record status**: each record is normalized first (slug normalized, with a warning when it changes; `tracking_*` fields stripped; the boilerplate defaults from `applyBoilerplateDefaults` applied) and validated with `validateProductRecord`.
   * **Blocked**: a paste error, a missing or empty slug, a schema error, or an exact duplicate. A duplicate is the same slug, the same product name or the same normalized website (host without `www.`, plus path) as a record in Candidates, Added or Published, or as an earlier record in the same paste.
   * **Warning**: a changed slug, a schema warning (including an unknown field, which is kept), or a near-name match (letters and digits only, at least four characters, one name contained in the other) against stored names or earlier names in the paste.
   * **Ready**: none of the above. Ready and warning records start selected; blocked records cannot be selected.
 * **Writes on apply**: the selected records are added to `candidate` (sorted by product name), each gets a `tracking` row with status **Gathering**, and `passwords` gains a row for each product that has none. Passwords are created only on apply, never at preview. The writes are direct: there is no unsaved client-side stage, so the editor refuses to open the dialog while it has unsaved edits, and after an import it reloads products and passwords from the server and refreshes the list.
 * **Files**:
-  * `frontend/lib/candidate-import.ts`: pure paste parser (`parsePaste`), slug, URL and name normalizers, and the shared `applyBoilerplateDefaults` (also used by `ImportJsonModal.tsx`).
+  * `frontend/lib/candidate-import.ts`: pure paste parser (`parsePaste`), slug, URL and name normalizers, and `applyBoilerplateDefaults`.
   * `frontend/lib/server/candidate-import.ts`: request parsing and the pure preview/apply decision (`decideCandidateImport`).
   * `frontend/app/api/local/candidate-import/route.ts`: the authenticated route that runs the decision in one transaction.
   * `frontend/components/ImportCandidatesModal.tsx`: the dialog (paste step, results table, import), WCAG 2.2 AA.
 
 Sections 3.A and 7 describe the earlier Gem and Import Data path, which is retired separately.
+
+### H. Push to AppSheet
+
+On `/editor/candidates`, the **Push to AppSheet** footer button opens `AppSheetPushModal.tsx`. The user enters the target app's **App Id** and **API key** (both from that app's Settings > Integrations); they are sent only in the body of `POST /api/local/appsheet-push`, kept only in the dialog's state and cleared when it closes. **Check** (preview) reads the saved Candidates, identifies the target (the App Id's last six characters, its Product row count and the Status values in use), checks that every table the push would write has every column it writes (tables with no rows cannot be verified and block the push), and lists the products to add and those already present by name or website. **Push** (apply) repeats the column check, then adds each new product and its ACR, resource and support rows, and returns every created Row ID. Files: `frontend/lib/server/appsheet-push.ts` (pure decisions), `frontend/lib/server/appsheet-push-http.ts` (HTTP call and request parsing), `frontend/app/api/local/appsheet-push/route.ts`.
 
 ## 4. Multi-Layer Testing Strategy
 
@@ -193,7 +197,7 @@ nerd/
 │   │   ├── tables/page.tsx            # /tables (its /tables/published child route is retired, see §3.E/§3.F)
 │   │   └── users/                     # /users (page.tsx + layout.tsx)
 │   ├── components/
-│   │   ├── ImportDataModal.tsx / ImportJsonModal.tsx
+│   │   ├── ImportDataModal.tsx
 │   │   ├── ListingCard.tsx
 │   │   ├── ResearcherTable.tsx / AppsheetSortableTable.tsx
 │   │   ├── SectionEditor.tsx

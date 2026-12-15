@@ -2,7 +2,7 @@
 "use client";
 
 /**
- * "Bulk Import Candidates" dialog for /editor/candidates. Paste one or more
+ * "Import Candidates" dialog for /editor/candidates. Paste one or more
  * research results, Check them against stored data (POST
  * /api/local/candidate-import, mode "preview"), then import the selected
  * records in one transaction (mode "apply", with the preview's version
@@ -336,7 +336,7 @@ function ImportCandidatesDialog({ onClose, onImported }: Omit<ImportCandidatesMo
       className="w-full max-w-4xl rounded-lg border border-gray-200 bg-white p-6 shadow-xl backdrop:bg-gray-900/45"
     >
       <h2 id={titleId} className="mb-3 text-lg font-bold text-gray-900">
-        Bulk Import Candidates
+        Import Candidates
       </h2>
 
       {!showResults && (
