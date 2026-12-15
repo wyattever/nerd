@@ -229,7 +229,7 @@ function AppSheetPushDialog({ onClose }: Omit<AppSheetPushModalProps, "isOpen">)
       setPreview(body);
       if (body.partial.length > 0) {
         setAlertText(
-          `Nothing can be pushed yet. These products are in the copy but incomplete, which usually means an earlier push stopped partway: ${body.partial
+          `Nothing can be pushed yet. These products were pushed from NERD earlier but are incomplete in the copy, which usually means that push stopped partway: ${body.partial
             .map((p) => p.name)
             .join(", ")}. Fix or remove them in AppSheet first, then check again.`,
         );

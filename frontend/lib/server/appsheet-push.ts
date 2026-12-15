@@ -48,6 +48,14 @@ const CHILDREN: ReadonlyArray<readonly [ChildKey, ChildTable]> = [
   ["sup", T_SUP],
 ];
 
+/**
+ * Notes prefixes that mark a Product row as created by NERD: "Pushed from
+ * NERD" (this module's builder) and "Added from NERD" (the 2026-11-23
+ * Python load). Only such rows are checked for a partial load; a name match
+ * with any other row is a product that originated in AppSheet and is skipped.
+ */
+export const NERD_NOTES_PREFIXES: readonly string[] = ["Pushed from NERD", "Added from NERD"];
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 // --- Builder --------------------------------------------------------------
@@ -326,6 +334,12 @@ function assertOptions(o: AppSheetPushOptions): void {
   }
 }
 
+/** True when the row's Notes (leading whitespace trimmed) start with a NERD marker. */
+function pushedByNerd(row: AppSheetResultRow): boolean {
+  const notes = String(row.Notes ?? "").trimStart();
+  return NERD_NOTES_PREFIXES.some((prefix) => notes.startsWith(prefix));
+}
+
 /** Clash and partial-load classification against the current Product rows. Pure. */
 export function classifyEntries(
   existing: ReadonlyArray<AppSheetResultRow>,
@@ -348,7 +362,10 @@ export function classifyEntries(
     const key = nameKeyOf(x.name);
     if (have.has(key)) {
       skippedByName.push(x.name);
-      const has = listCountsOf(byName.get(key) as AppSheetResultRow);
+      const row = byName.get(key) as AppSheetResultRow;
+      // Only rows NERD itself pushed can be a partial load; see NERD_NOTES_PREFIXES.
+      if (!pushedByNerd(row)) continue;
+      const has = listCountsOf(row);
       const payload = countsOf(x);
       if (!sameCounts(has, payload)) partial.push({ name: x.name, has, payload });
       continue;

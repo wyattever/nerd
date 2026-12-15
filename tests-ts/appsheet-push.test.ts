@@ -252,11 +252,14 @@ test("preview: name clash, website clash variants, and no double report", async 
   assert.equal(fake.sleepCount(), 1);
 });
 
+/** Notes as written by buildAppSheetPayload: marks a row NERD pushed. */
+const NERD_NOTE = "Pushed from NERD on 2026-12-01. Vendor: Fixture Vendor.";
+
 test("preview: partial detection compares list counts for name clashes", async () => {
   const fake = fakeAppSheet({
     products: [
-      { "Row ID": "old-1", "Product Name": "Partial", ACRs: "a1", Resources: "r1 , , ", Supports: "" },
-      { "Row ID": "old-2", "Product Name": "Complete", ACRs: "a2", Resources: "r2", Supports: "s2" },
+      { "Row ID": "old-1", "Product Name": "Partial", Notes: NERD_NOTE, ACRs: "a1", Resources: "r1 , , ", Supports: "" },
+      { "Row ID": "old-2", "Product Name": "Complete", Notes: NERD_NOTE, ACRs: "a2", Resources: "r2", Supports: "s2" },
     ],
   });
   const child = {
@@ -346,7 +349,7 @@ test("apply: a failure on a child Add returns ok false with the Row IDs created 
 });
 
 test("apply: a partial product blocks all writes", async () => {
-  const fake = fakeAppSheet({ products: [{ "Row ID": "old-1", "Product Name": "One", ACRs: "", Resources: "", Supports: "" }] });
+  const fake = fakeAppSheet({ products: [{ "Row ID": "old-1", "Product Name": "One", Notes: NERD_NOTE, ACRs: "", Resources: "", Supports: "" }] });
   const entries = [entryFor({ product_name: "One", ...FULL }), entryFor({ product_name: "Fresh", product_website_url: "https://fresh.example.com" })];
   const result = await runAppSheetPush({ mode: "apply", ...opts(fake, entries) });
   assert.equal(result.ok, false);
@@ -354,6 +357,66 @@ test("apply: a partial product blocks all writes", async () => {
   assert.deepEqual(result.created, []);
   assert.deepEqual(result.partial, [{ name: "One", has: { acr: 0, res: 0, sup: 0 }, payload: { acr: 1, res: 2, sup: 1 } }]);
   assert.deepEqual(fake.calls.map((c) => c.action), ["Find"]);
+});
+
+test("partial: a name clash with an AppSheet-origin row (no NERD marker) is skipped, never partial, and does not block apply", async () => {
+  const products = [
+    { "Row ID": "old-1", "Product Name": "Native One", Notes: "Entered by staff in AppSheet.", ACRs: "", Resources: "", Supports: "" },
+    { "Row ID": "old-2", "Product Name": "Native Two", Notes: "", ACRs: "a1, a2", Resources: "", Supports: "" },
+    { "Row ID": "old-3", "Product Name": "Native Three", Notes: "Note: Pushed from NERD later?", ACRs: "", Resources: "", Supports: "" },
+    { "Row ID": "old-4", "Product Name": "Native Four", ACRs: "", Resources: "", Supports: "" },
+  ];
+  const entries = [
+    entryFor({ product_name: "Native One", ...FULL }),
+    entryFor({ product_name: "Native Two", ...FULL }),
+    entryFor({ product_name: "Native Three", ...FULL }),
+    entryFor({ product_name: "Native Four", ...FULL }),
+    entryFor({ product_name: "Fresh", product_website_url: "https://fresh.example.com" }),
+  ];
+
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ products }), entries) });
+  assert.deepEqual(preview.partial, []);
+  assert.deepEqual(preview.skippedByName, ["Native One", "Native Two", "Native Three", "Native Four"]);
+  assert.deepEqual(preview.toAdd, [{ name: "Fresh", acr: 0, res: 0, sup: 0 }]);
+
+  const fake = fakeAppSheet({ products });
+  const result = await runAppSheetPush({ mode: "apply", ...opts(fake, entries) });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.added.map((a) => a.name), ["Fresh"]);
+  assert.deepEqual(result.skippedByName, ["Native One", "Native Two", "Native Three", "Native Four"]);
+  assert.deepEqual(fake.calls.map((c) => `${c.table} ${c.action}`), ["Product Find", "Product Add", "Product Find"]);
+});
+
+test("partial: an 'Added from NERD' marker with different counts is partial and blocks apply", async () => {
+  const products = [
+    {
+      "Row ID": "old-1",
+      "Product Name": "Earlier Load",
+      Notes: "  Added from NERD bulk import (2026-11-23). Vendor: Fixture Vendor.",
+      ACRs: "a1",
+      Resources: "",
+      Supports: "",
+    },
+  ];
+  const entries = [entryFor({ product_name: "Earlier Load", ...FULL }), entryFor({ product_name: "Fresh", product_website_url: "https://fresh.example.com" })];
+  const fake = fakeAppSheet({ products });
+  const result = await runAppSheetPush({ mode: "apply", ...opts(fake, entries) });
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.deepEqual(result.partial, [{ name: "Earlier Load", has: { acr: 1, res: 0, sup: 0 }, payload: { acr: 1, res: 2, sup: 1 } }]);
+  assert.deepEqual(result.created, []);
+  assert.deepEqual(fake.calls.map((c) => c.action), ["Find"]);
+});
+
+test("partial: a NERD marker with matching counts is skippedByName only", async () => {
+  const products = [
+    { "Row ID": "old-1", "Product Name": "Complete Push", Notes: NERD_NOTE, ACRs: "a1", Resources: "r1, r2", Supports: "s1" },
+    { "Row ID": "old-2", "Product Name": "Complete Load", Notes: "Added from NERD bulk import (2026-11-23). Vendor: X.", ACRs: "a2", Resources: "r3,r4", Supports: "s2" },
+  ];
+  const entries = [entryFor({ product_name: "Complete Push", ...FULL }), entryFor({ product_name: "Complete Load", ...FULL })];
+  const preview = await runAppSheetPush({ mode: "preview", ...opts(fakeAppSheet({ products }), entries) });
+  assert.deepEqual(preview, { toAdd: [], skippedByName: ["Complete Push", "Complete Load"], skippedByWebsite: [], partial: [] });
 });
 
 test("apply: listMismatches reported when a list column comes back short", async () => {
