@@ -43,10 +43,16 @@ docs/           Architecture, decisions, and reference docs (see below)
 ## Local development
 
 ```
-run_nerd()          # starts nerd-api-local (Docker, port 8080) and the Next.js dev server (port 3000)
+scripts/start_local.sh      # Firestore emulator (port 8080) + Next.js dev server (port 3000)
 ```
 
-`run_nerd()` hardcodes `GOOGLE_CLOUD_PROJECT=edtech-agent-2026` and mounts Application Default Credentials — the shell's global `GOOGLE_CLOUD_PROJECT` (used by unrelated tooling) must never leak into N.E.R.D.'s containers.
+`start_local` starts the Firestore emulator from `emulator-data/` without exporting on exit, waits until it is listening, then starts the dev server. Ctrl+C stops both. It refuses to start if `frontend/.env.local` does not point `FIRESTORE_EMULATOR_HOST` at port 8080, or if port 8080 or 3000 is already in use. Emulator logs go to `.scratch/logs/`.
+
+Optionally, add a zsh function so it runs from any directory:
+
+```
+start_local() { /path/to/nerd/scripts/start_local.sh "$@"; }
+```
 
 Python: `python3` / `python3 -m pytest`, with `venv312` activated (system Python via Homebrew lacks project packages). Node: standard `npm run dev` inside `frontend/`.
 
