@@ -40,6 +40,7 @@ import { PublishedSupportEditor } from "@/components/PublishedSupportEditor";
 import { PublishedAcrEditor } from "@/components/PublishedAcrEditor";
 import { ImportJsonModal } from "@/components/ImportJsonModal";
 import { ImportCandidatesModal } from "@/components/ImportCandidatesModal";
+import { AppSheetPushModal } from "@/components/AppSheetPushModal";
 import type { CandidateImportAppliedBody } from "@/lib/server/candidate-import";
 import { DeleteCandidateModal } from "@/components/DeleteCandidateModal";
 import { CodeViewModal } from "@/components/CodeViewModal";
@@ -169,7 +170,7 @@ export function CandidateEditor({
     setIsDirty(true);
   }, []);
 
-  const { setStatusMessage, setSaveError, setCreateAction, setBulkImportAction } = useMessages();
+  const { setStatusMessage, setSaveError, setCreateAction, setBulkImportAction, setAppSheetPushAction } = useMessages();
   const [isSaving, startSaveTransition] = useTransition();
 
   const [isHeaderEditorOpen, setIsHeaderEditorOpen] = useState(false);
@@ -179,6 +180,7 @@ export function CandidateEditor({
   const [isAcrEditorOpen, setIsAcrEditorOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isBulkImportModalOpen, setIsBulkImportModalOpen] = useState(false);
+  const [isAppSheetPushModalOpen, setIsAppSheetPushModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
 
@@ -214,6 +216,14 @@ export function CandidateEditor({
     });
     return () => setBulkImportAction(null);
   }, [setBulkImportAction, isDirty, setStatusMessage]);
+
+  // "Push to AppSheet copy", registered the same way. Allowed with unsaved
+  // edits: the push reads the saved data and changes nothing in NERD.
+  // AppSheetPushModal returns focus to the footer button itself.
+  useEffect(() => {
+    setAppSheetPushAction(() => () => setIsAppSheetPushModalOpen(true));
+    return () => setAppSheetPushAction(null);
+  }, [setAppSheetPushAction]);
 
   const selected = useMemo(() => products.find((p) => p.slug === activeSlug) ?? null, [products, activeSlug]);
 
@@ -378,6 +388,7 @@ export function CandidateEditor({
     setIsBulkImportModalOpen(false);
     // ImportCandidatesModal returns focus to the footer button itself.
   }, []);
+  const handleAppSheetPushModalClosed = useCallback(() => setIsAppSheetPushModalOpen(false), []);
   // The import was written server-side in one transaction, so local state
   // is reloaded from the server (products, etag, passwords) and the
   // server-fed list panel is refreshed. No navigation.
@@ -703,6 +714,7 @@ export function CandidateEditor({
         onClose={handleBulkImportModalClosed}
         onImported={(importedBody) => void handleBulkImported(importedBody)}
       />
+      <AppSheetPushModal isOpen={isAppSheetPushModalOpen} onClose={handleAppSheetPushModalClosed} />
       {isDeleteModalOpen ? <DeleteCandidateModal onConfirm={handleDeleteConfirm} onClose={handleDeleteModalClosed} /> : null}
       {isCodeModalOpen ? <CodeViewModal code={codeHtml} onClose={handleCodeModalClosed} /> : null}
     </div>
