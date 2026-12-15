@@ -1428,3 +1428,18 @@ Per-record status:
 - Retiring the single Import Candidate, and restricting bulk import to Admins once that role exists, are open. For now anyone on the sign-in allowlist can run it.
 - The emulator end-to-end test's `design:` citations name sections of the design document "N.E.R.D. Bulk Candidate Import", which is not in the repository; the citations were not checked against it.
 - Not yet merged to `main`, deployed, or used on production data.
+## #74 — Push Candidates to AppSheet; one Import Candidates button (2026-12-15)
+
+Status: Accepted. Supersedes the open item in the bulk Candidate import entry ("Retiring the single Import Candidate ... are open").
+
+Context
+Team members continue to work in AppSheet. NERD needed a one-way path to give them the Candidates researched in NERD, and the Candidates footer had two overlapping import controls.
+
+Decision
+1. Push to AppSheet. On /editor/candidates, "Push to AppSheet" reads the saved Candidates and adds them to the AppSheet app the user names by App Id and API key, both entered per use and never stored or logged. Check (read-only) shows the target app (App Id tail, Product row count, Status values), runs a column check on every table the push would write, and lists what will be added and skipped. Push adds only products not already in the app by name or by website (AppSheet Url columns are read from their {"Url","LinkText"} form), refuses to write when a NERD-pushed product is incomplete in the app, marks each pushed Product row's Notes with "Pushed from NERD on <America/Denver date>. Vendor: <name or unknown>.", and returns every created Row ID for cleanup. Validated against the AppSheet test copy: the 17-product push of 2026-12-15 wrote 78 rows with no list mismatches.
+2. One import control. The single-record "Import Candidate" (ImportJsonModal, unsaved import into the editor) is retired, and "Bulk Import Candidates" is renamed "Import Candidates". POST /api/local/passwords, used only by single import, is removed.
+
+Consequences
+- Any key holder can push to any AppSheet app, including live; the target is chosen by the App Id and key. The live app's owner controls live keys.
+- Accepted losses from retiring single import: no import of a product matching an existing Candidate, Added or Published record by name or website (re-researching a listed product should become its own update feature); no import with unsaved edits; records are stored at import rather than held for review.
+- AppSheet answers an unknown App Id with HTTP 400 ("App with id ... not found"), mapped to the not-found message.
