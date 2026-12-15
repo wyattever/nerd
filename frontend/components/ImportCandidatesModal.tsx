@@ -467,7 +467,7 @@ function ImportCandidatesDialog({ onClose, onImported }: Omit<ImportCandidatesMo
               aria-disabled={importUnavailable ? "true" : undefined}
               className={PRIMARY_BUTTON}
             >
-              Import {selectedCount} {selectedCount === 1 ? "candidate" : "candidates"}
+              Import {selectedCount} {selectedCount === 1 ? "Candidate" : "Candidates"}
             </button>
           </>
         ) : (
