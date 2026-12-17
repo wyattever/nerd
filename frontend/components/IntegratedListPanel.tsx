@@ -21,8 +21,8 @@
  * `usePathname()` is which `items` row is currently open, since that's a
  * record-level selection this component has no prop for.
  *
- * Layout (Phase 2.5 hotfix): the outer shell is a fixed h-screen/
- * overflow-hidden flex row -- nav and the main content area each manage
+ * Layout (Phase 2.5 hotfix): the outer shell is a fixed full-viewport-height
+ * (less the local-data banner, when shown) overflow-hidden flex row -- nav and the main content area each manage
  * their own internal scrolling instead of the whole page scrolling. `main`
  * (not `{children}` directly) owns the flex-1/overflow-y-scroll/p-6 that
  * used to live on each editor page's own top-level element, so a page like
@@ -246,7 +246,8 @@ export function IntegratedListPanel({ items, baseRoute, activeMode, activeCatego
   };
 
   return (
-    <div className="flex h-screen w-full overflow-hidden">
+    // Full viewport height minus the local-data banner when app/layout.tsx shows it (0 otherwise).
+    <div className="flex h-[calc(100vh-var(--env-banner-h,0px))] w-full overflow-hidden">
       <nav
         aria-label="Directory navigation and records"
         // w-56 (224px), down from w-72 (288px) -- reclaims 64px of the

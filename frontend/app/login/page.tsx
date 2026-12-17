@@ -59,7 +59,7 @@ function LoginContent() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 p-4">
+    <div className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex flex-col items-center justify-center bg-gray-50 p-4">
       <div className="w-full max-w-md bg-white rounded-lg shadow-sm border border-gray-200 p-8 space-y-6">
         <div className="text-center space-y-2">
           <h1 className="text-2xl font-bold text-gray-900">N.E.R.D.</h1>
@@ -104,7 +104,7 @@ function LoginContent() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading...</div>}>
+    <Suspense fallback={<div className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex items-center justify-center">Loading...</div>}>
       <LoginContent />
     </Suspense>
   );
