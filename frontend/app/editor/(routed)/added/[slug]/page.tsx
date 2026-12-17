@@ -3,7 +3,7 @@
 // See frontend/app/editor/(routed)/candidates/[slug]/page.tsx for the full
 // rationale -- identical structure, added.json instead of candidate.json.
 
-import { getAddedProducts } from "@/lib/server/documents-read";
+import { getAddedProducts, getVendorRegistry } from "@/lib/server/documents-read";
 import { AddedEditor } from "../AddedEditor";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,7 @@ interface AddedDetailPageProps {
 export default async function AddedDetailPage({ params }: AddedDetailPageProps) {
   const { slug } = await params;
   const { products, schemaVersion, meta, etag } = await getAddedProducts();
+  const vendorRegistry = await getVendorRegistry();
   const record = products.find((p) => p.slug === slug);
 
   if (!record) {
@@ -32,6 +33,7 @@ export default async function AddedDetailPage({ params }: AddedDetailPageProps) 
       initialSchemaVersion={schemaVersion}
       initialMeta={meta}
       initialEtag={etag}
+      vendorRegistry={vendorRegistry}
     />
   );
 }

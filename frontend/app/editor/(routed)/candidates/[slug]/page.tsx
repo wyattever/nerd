@@ -17,7 +17,7 @@
 // `dynamic = "force-dynamic"` is required for the same reason as
 // candidates/layout.tsx -- see that file's header.
 
-import { getCandidates } from "@/lib/server/documents-read";
+import { getCandidates, getVendorRegistry } from "@/lib/server/documents-read";
 import { CandidateEditor } from "../CandidateEditor";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +29,7 @@ interface CandidateDetailPageProps {
 export default async function CandidateDetailPage({ params }: CandidateDetailPageProps) {
   const { slug } = await params;
   const { products, schemaVersion, meta, etag } = await getCandidates();
+  const vendorRegistry = await getVendorRegistry();
   const record = products.find((p) => p.slug === slug);
 
   if (!record) {
@@ -46,6 +47,7 @@ export default async function CandidateDetailPage({ params }: CandidateDetailPag
       initialSchemaVersion={schemaVersion}
       initialMeta={meta}
       initialEtag={etag}
+      vendorRegistry={vendorRegistry}
     />
   );
 }

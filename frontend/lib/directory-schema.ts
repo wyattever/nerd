@@ -99,6 +99,25 @@ export interface DirectoryFile {
   vendors: DirectoryRecord[];
 }
 
+/**
+ * The slice of a vendor record the Candidate/Added/Published editors need to
+ * build a product preview: the vendor's global resources, matched to a
+ * product by exact vendor_name. Loaded from Firestore per request by
+ * getVendorRegistry() (lib/server/documents-read.ts), so vendor edits show
+ * up in product previews immediately; it previously came from the
+ * build-time frontend/lib/vendors.json and went stale.
+ *
+ * other_resources, not vendor_resources: a vendor record's vendor_resources
+ * is empty in the current data (the live scraper only files a resource there
+ * when its source is exactly "Vendor", which no vendor source has ever been
+ * tagged). The "From {Vendor}" resources a product page shows live in
+ * other_resources (confirmed against a live page, e.g. Adobe Express).
+ */
+export interface VendorRegistryEntry {
+  vendor_name: string;
+  other_resources: DirectoryResourceLink[];
+}
+
 /** Shared with VendorCreateModal.tsx (new-record slug generation) and
  *  scripts/migrate_vendors_to_unified.py's own slugify (kept in sync
  *  manually across the Python/TypeScript boundary). */
