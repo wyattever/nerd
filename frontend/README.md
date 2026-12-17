@@ -14,9 +14,7 @@ Requires `frontend/.env.local`. Open [http://localhost:3000](http://localhost:30
 
 * **`/editor`** — canonical visual editor for `published.json`, `added.json`, and `candidate.json`.
 * **`/vendors`** — visual editor for the global vendor registry (`lib/vendors.json`).
-* **`/researcher`** — seeded product-tracking table.
 * **`/records`** — stored / live record views.
-* **`/users`** — user directory (no auth gate yet, MVP-stage).
 * **`/login`** — Firebase Auth entry point.
 * **`/api/local/*`** — session-gated read/write API backing `/editor`, `/vendors`, and `/records`. Persists to **Firestore** via `lib/server/documents.ts` (single-transaction compare-and-swap), not to disk. Every route calls `assertSession()` and returns **401** when unauthenticated — these are deployed, intended routes, not dev-only ones. Breakdown:
   * `published`, `added`, `candidate`, `vendors` — GET + POST. POST requires `If-Match`; missing header is 428, stale ETag is 412.
