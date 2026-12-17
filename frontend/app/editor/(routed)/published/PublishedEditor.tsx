@@ -23,7 +23,7 @@ import { DeletePublishedModal } from "@/components/DeletePublishedModal";
 import { CodeViewModal } from "@/components/CodeViewModal";
 import { toListingData } from "@/lib/editor-preview";
 import { buildNcademiListingHtml } from "@/lib/ncademiPreview";
-import vendorsData from "@/lib/vendors.json";
+import type { VendorRegistryEntry } from "@/lib/directory-schema";
 import { useMessages } from "@/components/IntegratedListPanel";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
 import type { SnapshotMeta } from "@/lib/server/documents-read";
@@ -34,25 +34,18 @@ import type {
   PublishedSupportContact,
 } from "@/lib/published-tables";
 
-interface VendorRegistryEntry {
-  vendor_name: string;
-  // See CandidateEditor.tsx's identical VendorRegistryEntry comment: the
-  // vendor-level resources a product's "From {Vendor}" section actually
-  // shows live in vendors.json's other_resources field, not
-  // vendor_resources (empty for every vendor in the current data).
-  other_resources: PublishedResourceLink[];
-}
-const VENDORS_REGISTRY: VendorRegistryEntry[] = vendorsData.vendors as unknown as VendorRegistryEntry[];
-
 interface PublishedEditorProps {
   slug: string;
   initialProducts: PublishedProductRecord[];
   initialSchemaVersion: number | null;
   initialMeta: SnapshotMeta | null;
   initialEtag: string;
+  /** Vendor global resources for the preview, loaded from Firestore by the
+   *  page. See VendorRegistryEntry in lib/directory-schema.ts. */
+  vendorRegistry: VendorRegistryEntry[];
 }
 
-export function PublishedEditor({ slug, initialProducts, initialSchemaVersion, initialMeta, initialEtag }: PublishedEditorProps) {
+export function PublishedEditor({ slug, initialProducts, initialSchemaVersion, initialMeta, initialEtag, vendorRegistry }: PublishedEditorProps) {
   const router = useRouter();
 
   const [products, setProducts] = useState<PublishedProductRecord[]>(initialProducts);
@@ -94,13 +87,13 @@ export function PublishedEditor({ slug, initialProducts, initialSchemaVersion, i
 
   const listing = useMemo(() => {
     if (!selected) return null;
-    const globalVendor = VENDORS_REGISTRY.find((v) => v.vendor_name === selected.vendor_name);
+    const globalVendor = vendorRegistry.find((v) => v.vendor_name === selected.vendor_name);
     const previewRecord = {
       ...selected,
       vendor_resources: [...(selected.vendor_resources || []), ...(globalVendor?.other_resources || [])],
     };
     return toListingData(previewRecord);
-  }, [selected]);
+  }, [selected, vendorRegistry]);
 
   // Same HTML string ListingCard.tsx builds for the live preview iframe --
   // the Code modal shows it as read-only text instead of rendering it. See

@@ -43,7 +43,7 @@ import { readRaw, tryReadRaw, readTrackingRecords, type DataKind } from "./docum
 import { requireSessionUser } from "./session";
 import { mergeTracking } from "../tracking";
 import type { PublishedProductRecord } from "../published-tables";
-import type { DirectoryRecord, DirectoryFile } from "../directory-schema";
+import type { DirectoryRecord, DirectoryFile, VendorRegistryEntry } from "../directory-schema";
 
 export interface SnapshotMeta {
   purpose: string;
@@ -138,6 +138,20 @@ export async function getVendors(): Promise<VendorsDocument> {
     meta: body.$meta ? (body.$meta as DirectoryFile["$meta"]) : null,
     etag,
   };
+}
+
+/**
+ * The vendor slice the product editors need for previews (see
+ * VendorRegistryEntry in lib/directory-schema.ts). Built from getVendors(),
+ * so it carries the same session check, and trimmed to name + resources so
+ * the full vendor records are not sent to the client. Records with no
+ * vendor_name cannot match a product and are left out.
+ */
+export async function getVendorRegistry(): Promise<VendorRegistryEntry[]> {
+  const { vendors } = await getVendors();
+  return vendors
+    .filter((v): v is DirectoryRecord & { vendor_name: string } => typeof v.vendor_name === "string" && v.vendor_name !== "")
+    .map((v) => ({ vendor_name: v.vendor_name, other_resources: v.other_resources ?? [] }));
 }
 
 // --- Live snapshots -------------------------------------------------------

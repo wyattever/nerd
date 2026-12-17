@@ -71,7 +71,7 @@ function nextAvailablePassword(base: string, existingPasswords: Set<string>): st
  * `records` if none exists yet. Matched by exact `product_name` string --
  * the same field/matching convention the rest of this app uses for
  * cross-referencing a product to its global vendor entry (see
- * CandidateEditor.tsx's VENDORS_REGISTRY lookup). Pure function: the
+ * CandidateEditor.tsx's vendorRegistry lookup). Pure function: the
  * caller (Import Candidates' decideCandidateImport in
  * lib/server/candidate-import.ts, inside its transaction) owns persisting
  * `records` when `created` is true.
