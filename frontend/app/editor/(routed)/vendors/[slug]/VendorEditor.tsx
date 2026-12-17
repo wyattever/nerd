@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useMessages } from "@/components/IntegratedListPanel";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
+import { SaveButton } from "@/components/SaveButton";
 import { DirectoryPreview } from "@/components/DirectoryPreview";
 import { DirectoryHeaderEditor, type DirectoryHeaderFields } from "@/components/DirectoryHeaderEditor";
 import { VendorGlobalResourcesEditor, type DirectoryResourcesUpdate } from "@/components/VendorGlobalResourcesEditor";
@@ -281,14 +282,12 @@ export function VendorEditor({ record: initialRecord, existingVendorNames = [] }
             Support
           </button>
           <div className="ml-auto flex gap-3">
-            <button
-              type="button"
-              onClick={() => startSaveTransition(() => saveToServer(record))}
-              disabled={isSaving}
-              className="rounded border border-transparent bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              {isSaving ? "Saving…" : "Save vendor"}
-            </button>
+            <SaveButton
+              label="Save vendor"
+              isDirty={isDirty}
+              isSaving={isSaving}
+              onSave={() => startSaveTransition(() => saveToServer(record))}
+            />
             <button
               type="button"
               onClick={handleDelete}

@@ -26,6 +26,7 @@ import { buildNcademiListingHtml } from "@/lib/ncademiPreview";
 import type { VendorRegistryEntry } from "@/lib/directory-schema";
 import { useMessages } from "@/components/IntegratedListPanel";
 import { useUnsavedChangesGuard } from "@/lib/useUnsavedChangesGuard";
+import { SaveButton } from "@/components/SaveButton";
 import type { SnapshotMeta } from "@/lib/server/documents-read";
 import type {
   PublishedAcrReport,
@@ -298,9 +299,7 @@ export function PublishedEditor({ slug, initialProducts, initialSchemaVersion, i
             <Image src="/code.svg" alt="" width={18} height={18} className="h-4 w-4" />
           </button>
           <div className="ml-auto flex gap-3">
-            <button type="button" onClick={() => handleSaveToServer()} disabled={isSaving} className="rounded border border-transparent bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-              {isSaving ? "Saving…" : "Save published"}
-            </button>
+            <SaveButton label="Save published" isDirty={isDirty} isSaving={isSaving} onSave={() => handleSaveToServer()} />
             <button type="button" ref={deletePublishedButtonRef} onClick={() => setIsDeleteModalOpen(true)} className="rounded border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
               Delete published
             </button>
