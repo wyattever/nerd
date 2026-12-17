@@ -18,7 +18,7 @@ export default function EditorRoutedLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen min-w-[1200px]">
+    <div className="flex min-h-[calc(100vh-var(--env-banner-h,0px))] min-w-[1200px]">
       <div className="flex-1">{children}</div>
     </div>
   );
