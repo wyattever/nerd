@@ -1,14 +1,11 @@
-// frontend/components/DeleteAddedModal.tsx
+// frontend/components/DeleteRecordModal.tsx
 "use client";
 
 /**
- * Confirmation modal for permanently deleting an Added record -- see
- * EditorPage's handleDeleteAddedConfirm, which does the actual removal and
- * save. Identical in structure to DeleteCandidateModal.tsx (this file
- * exists as its own component, rather than a shared one parameterized by
- * noun, only because the two tabs' delete flows are wired to separate
- * open/close state in EditorPage -- see isDeleteModalOpen vs.
- * isDeleteAddedModalOpen there).
+ * Confirmation modal for permanently deleting a Candidate, Added or
+ * Published record. Shared by CandidateEditor, AddedEditor and
+ * PublishedEditor; each passes its own title and does the actual removal
+ * and save in its onConfirm handler.
  *
  * Dialog architecture matches the other /editor modals (PublishedHeaderEditor,
  * ImportCandidatesModal, etc.): native <dialog> + showModal(), no aria-modal, and
@@ -24,12 +21,14 @@
 
 import { useCallback, useEffect, useId, useRef } from "react";
 
-interface DeleteAddedModalProps {
+interface DeleteRecordModalProps {
+  /** Dialog heading, e.g. "Delete Candidate Product". */
+  title: string;
   onConfirm: () => void;
   onClose: () => void;
 }
 
-export function DeleteAddedModal({ onConfirm, onClose }: DeleteAddedModalProps) {
+export function DeleteRecordModal({ title, onConfirm, onClose }: DeleteRecordModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const baseId = useId();
@@ -68,7 +67,7 @@ export function DeleteAddedModal({ onConfirm, onClose }: DeleteAddedModalProps) 
       className="w-full max-w-md rounded-lg border border-gray-200 bg-white p-6 shadow-xl backdrop:bg-gray-900/45"
     >
       <h2 id={titleId} className="mb-2 text-lg font-bold text-gray-900">
-        Delete Added Product
+        {title}
       </h2>
       <p id={descId} className="mb-4 text-sm text-gray-600">
         This will permanently delete this record.

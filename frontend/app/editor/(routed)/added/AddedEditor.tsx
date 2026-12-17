@@ -21,7 +21,7 @@ import { PublishedVendorResourcesEditor } from "@/components/PublishedVendorReso
 import { PublishedOtherResourcesEditor } from "@/components/PublishedOtherResourcesEditor";
 import { PublishedSupportEditor } from "@/components/PublishedSupportEditor";
 import { PublishedAcrEditor } from "@/components/PublishedAcrEditor";
-import { DeleteAddedModal } from "@/components/DeleteAddedModal";
+import { DeleteRecordModal } from "@/components/DeleteRecordModal";
 import { CodeViewModal } from "@/components/CodeViewModal";
 import { PasswordField } from "@/components/PasswordField";
 import { toListingData } from "@/lib/editor-preview";
@@ -493,7 +493,7 @@ export function AddedEditor({ slug, initialProducts, initialSchemaVersion, initi
       {isAcrEditorOpen ? (
         <PublishedAcrEditor key={selected.slug} record={selected} onSave={handleAcrSave} onClose={handleAcrEditorClosed} />
       ) : null}
-      {isDeleteModalOpen ? <DeleteAddedModal onConfirm={handleDeleteAddedConfirm} onClose={handleDeleteModalClosed} /> : null}
+      {isDeleteModalOpen ? <DeleteRecordModal title="Delete Added Product" onConfirm={handleDeleteAddedConfirm} onClose={handleDeleteModalClosed} /> : null}
       {isCodeModalOpen ? <CodeViewModal code={codeHtml} onClose={handleCodeModalClosed} /> : null}
     </div>
   );

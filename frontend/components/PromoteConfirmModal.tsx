@@ -34,7 +34,7 @@
  * through onClosed. The caller (SourceToggle, step 6.3) owns everything
  * after that: the Messages lines (D49), focus after close (D51), the
  * refresh, and navigation after an apply (D52). The effect cleanup never
- * calls dialog.close() (see DeleteAddedModal.tsx for why).
+ * calls dialog.close() (see DeleteRecordModal.tsx for why).
  *
  * Accessibility: aria-labelledby (the h2) and aria-describedby (only the
  * description elements actually rendered); status and alert regions that

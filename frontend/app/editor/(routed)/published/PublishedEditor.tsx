@@ -19,7 +19,7 @@ import { PublishedVendorResourcesEditor } from "@/components/PublishedVendorReso
 import { PublishedOtherResourcesEditor } from "@/components/PublishedOtherResourcesEditor";
 import { PublishedSupportEditor } from "@/components/PublishedSupportEditor";
 import { PublishedAcrEditor } from "@/components/PublishedAcrEditor";
-import { DeletePublishedModal } from "@/components/DeletePublishedModal";
+import { DeleteRecordModal } from "@/components/DeleteRecordModal";
 import { CodeViewModal } from "@/components/CodeViewModal";
 import { toListingData } from "@/lib/editor-preview";
 import { buildNcademiListingHtml } from "@/lib/ncademiPreview";
@@ -330,7 +330,7 @@ export function PublishedEditor({ slug, initialProducts, initialSchemaVersion, i
       {isAcrEditorOpen ? (
         <PublishedAcrEditor key={selected.slug} record={selected} onSave={handleAcrSave} onClose={handleAcrEditorClosed} />
       ) : null}
-      {isDeleteModalOpen ? <DeletePublishedModal onConfirm={handleDeletePublishedConfirm} onClose={handleDeleteModalClosed} /> : null}
+      {isDeleteModalOpen ? <DeleteRecordModal title="Delete Published Product" onConfirm={handleDeletePublishedConfirm} onClose={handleDeleteModalClosed} /> : null}
       {isCodeModalOpen ? <CodeViewModal code={codeHtml} onClose={handleCodeModalClosed} /> : null}
     </div>
   );
