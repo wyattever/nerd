@@ -91,19 +91,22 @@ test.describe("signed-in pages", () => {
         sameSite: "Lax",
       },
     ]);
+    // The listing preview iframes load ncademi.org's theme CSS, which can
+    // take 10+ s per file and holds the page's load event for ~30 s. Block
+    // the site so the scan depends only on NERD. The preview's markup is
+    // still scanned; its colors are unstyled, so contrast results inside the
+    // preview reflect the NCADEMI theme's absence, not NERD's UI.
+    await context.route(/^https?:\/\/([^/]*\.)?ncademi\.org\//, (route) => route.abort());
   });
 
   for (const route of AUTHED_ROUTES) {
     test(`${route} has no axe violations`, async ({ page }) => {
       await page.goto(route);
+      await page.waitForLoadState("networkidle");
       expect(
         new URL(page.url()).pathname,
         "Redirected to /login: the session cookie is missing, expired or not allowlisted. Copy a fresh one (see file header)."
       ).not.toBe("/login");
-      // Wait for the app shell's <main> landmark (IntegratedListPanel), not
-      // "networkidle": on several pages a request stays open, so networkidle
-      // only gave up after Playwright's ~30 s idle timeout.
-      await expect(page.getByRole("main")).toBeVisible();
       await scan(page, route);
     });
   }
