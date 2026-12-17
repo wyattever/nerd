@@ -10,7 +10,6 @@
     "test": "playwright test"
   },
   "dependencies": {
-    "@microsoft/fetch-event-source": "2.0.1",
     "dompurify": "^3.4.11",
     "firebase": "12.14.0",
     "firebase-admin": "^14.3.0",
