@@ -96,11 +96,14 @@ test.describe("signed-in pages", () => {
   for (const route of AUTHED_ROUTES) {
     test(`${route} has no axe violations`, async ({ page }) => {
       await page.goto(route);
-      await page.waitForLoadState("networkidle");
       expect(
         new URL(page.url()).pathname,
         "Redirected to /login: the session cookie is missing, expired or not allowlisted. Copy a fresh one (see file header)."
       ).not.toBe("/login");
+      // Wait for the app shell's <main> landmark (IntegratedListPanel), not
+      // "networkidle": on several pages a request stays open, so networkidle
+      // only gave up after Playwright's ~30 s idle timeout.
+      await expect(page.getByRole("main")).toBeVisible();
       await scan(page, route);
     });
   }
