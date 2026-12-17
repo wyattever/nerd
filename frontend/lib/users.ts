@@ -1,9 +1,10 @@
 /**
  * Shared user directory for N.E.R.D.
  *
- * Consumed by the /users table, by the /researcher table to render Gatherer
- * and Reviewer as names, and by any form that assigns them. Hardcoded for
- * now; this is the single place to change when it moves behind an API.
+ * Supplies the Researcher names offered in the Candidate editor and shown in
+ * the Candidate record view. Hardcoded for now; this is the single place to
+ * change when it moves behind an API. Separate from NERD_ALLOWED_EMAILS,
+ * which controls who can sign in.
  */
 
 export type UserRole = "Admin" | "Researcher";

@@ -40,7 +40,6 @@ const AUTHED_ROUTES = [
   "/records/added",
   "/records/published",
   "/records/vendors",
-  "/users",
   "/vendors",
 ];
 
