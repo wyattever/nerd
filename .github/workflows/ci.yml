@@ -77,3 +77,6 @@ jobs:
 
       - name: Test appsheet-remove
         run: $TS_TEST tests-ts/appsheet-remove.test.ts
+
+      - name: Test document-route
+        run: $TS_TEST tests-ts/document-route.test.ts
