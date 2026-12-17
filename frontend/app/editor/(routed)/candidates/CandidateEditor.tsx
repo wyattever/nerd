@@ -41,7 +41,7 @@ import { ImportCandidatesModal } from "@/components/ImportCandidatesModal";
 import { AppSheetPushModal } from "@/components/AppSheetPushModal";
 import { RemovePushedModal } from "@/components/RemovePushedModal";
 import type { CandidateImportAppliedBody } from "@/lib/server/candidate-import";
-import { DeleteCandidateModal } from "@/components/DeleteCandidateModal";
+import { DeleteRecordModal } from "@/components/DeleteRecordModal";
 import { CodeViewModal } from "@/components/CodeViewModal";
 import { PasswordField } from "@/components/PasswordField";
 import { toListingData } from "@/lib/editor-preview";
@@ -638,7 +638,7 @@ export function CandidateEditor({
       />
       <AppSheetPushModal isOpen={isAppSheetPushModalOpen} onClose={handleAppSheetPushModalClosed} />
       <RemovePushedModal isOpen={isRemovePushedModalOpen} onClose={handleRemovePushedModalClosed} />
-      {isDeleteModalOpen ? <DeleteCandidateModal onConfirm={handleDeleteConfirm} onClose={handleDeleteModalClosed} /> : null}
+      {isDeleteModalOpen ? <DeleteRecordModal title="Delete Candidate Product" onConfirm={handleDeleteConfirm} onClose={handleDeleteModalClosed} /> : null}
       {isCodeModalOpen ? <CodeViewModal code={codeHtml} onClose={handleCodeModalClosed} /> : null}
     </div>
   );
