@@ -45,32 +45,34 @@
  * prefers-reduced-motion (.busy-dots in app/globals.css).
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { AppSheetRemoveApplyBody, AppSheetRemovePreviewBody, DeletedRow } from "@/lib/server/appsheet-remove";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { AppSheetRemoveApplyBody, AppSheetRemovePreviewBody } from "@/lib/server/appsheet-remove";
 import { DEFAULT_APPSHEET_APP_ID } from "@/lib/appsheet-defaults";
-
-// Mirrors the private class constants in AppSheetPushModal.tsx; keep in step.
-const FOCUS_RING = "focus:outline-none focus:ring-2 focus:ring-blue-700 focus:ring-offset-2";
-const SECONDARY_BUTTON =
-  `rounded border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 ${FOCUS_RING} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
-const PRIMARY_BUTTON =
-  `rounded border border-transparent bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 ${FOCUS_RING} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
-const DESTRUCTIVE_BUTTON =
-  `rounded border border-transparent bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 ${FOCUS_RING} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
+import {
+  DESTRUCTIVE_BUTTON,
+  FOCUS_RING,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  childCounts,
+  credentialError,
+  errorMessage,
+  fieldForServerError,
+  isPlainObject,
+  plural,
+  postJson,
+  type CredentialField as Field,
+} from "@/lib/appsheet-dialog";
+import {
+  AppSheetCredentialFields,
+  AppSheetRowTable,
+  AppSheetStatusRegions,
+  useAppSheetDialog,
+} from "@/components/AppSheetDialogParts";
 
 const ENDPOINT = "/api/local/appsheet-remove";
 const SESSION_EXPIRED = "Your session has expired. Sign in again; nothing was removed.";
-// Mirror KEY_EMPTY_ERROR, APP_ID_EMPTY_ERROR, APP_ID_INVALID_ERROR and the
-// App Id pattern in lib/server/appsheet-push-http.ts (server-only, so not
-// importable here), as AppSheetPushModal.tsx does; keep in step. The server
-// checks again.
-const KEY_EMPTY = "Enter the AppSheet API key.";
-const APP_ID_EMPTY = "Enter the AppSheet App Id.";
-const APP_ID_INVALID = "The App Id may contain only letters, digits and hyphens.";
-const APP_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 type Phase = "fields" | "checking" | "list" | "confirm" | "removing" | "done";
-type Field = "appId" | "key";
 type FocusTarget = { id: number; target: Field | "list" | "confirm" | "done" };
 
 interface RemovePushedModalProps {
@@ -78,18 +80,9 @@ interface RemovePushedModalProps {
   onClose: () => void;
 }
 
-type Outcome =
-  | { kind: "json"; status: number; body: unknown }
-  | { kind: "not-json"; status: number }
-  | { kind: "network"; message: string };
-
 type RemovePayload =
   | { mode: "preview"; appId: string; key: string }
   | { mode: "apply"; appId: string; key: string; selected: string[] };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isPreviewBody(value: unknown): value is AppSheetRemovePreviewBody {
   return (
@@ -113,44 +106,8 @@ function isApplyBody(value: unknown): value is AppSheetRemoveApplyBody {
   );
 }
 
-/** POSTs to the remove route. The body is read as text and parsed here, so
- *  a bare non-JSON response (e.g. a 500 page) is reported, not thrown. */
-async function postRemove(payload: RemovePayload): Promise<Outcome> {
-  let response: Response;
-  let text: string;
-  try {
-    response = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    text = await response.text();
-  } catch (err) {
-    return { kind: "network", message: err instanceof Error ? err.message : String(err) };
-  }
-  try {
-    return { kind: "json", status: response.status, body: JSON.parse(text) as unknown };
-  } catch {
-    return { kind: "not-json", status: response.status };
-  }
-}
-
-/** The alert text for any outcome that is not the expected success. */
-function errorMessage(outcome: Outcome, suffix: string): string {
-  if (outcome.kind === "network") return `The server could not be reached (${outcome.message}). ${suffix}`;
-  if (outcome.status === 401) return SESSION_EXPIRED;
-  if (outcome.kind === "json" && isPlainObject(outcome.body) && typeof outcome.body.error === "string") {
-    return outcome.body.error;
-  }
-  return `The server returned an unexpected response (status ${outcome.status}). ${suffix}`;
-}
-
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-function childCounts(c: { acr: number; res: number; sup: number }): string {
-  return `${plural(c.acr, "ACR", "ACRs")}, ${plural(c.res, "resource", "resources")}, ${plural(c.sup, "support contact", "support contacts")}`;
+function postRemove(payload: RemovePayload) {
+  return postJson(ENDPOINT, payload);
 }
 
 export function RemovePushedModal({ isOpen, onClose }: RemovePushedModalProps) {
@@ -160,13 +117,11 @@ export function RemovePushedModal({ isOpen, onClose }: RemovePushedModalProps) {
 }
 
 function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const appIdRef = useRef<HTMLInputElement>(null);
   const keyRef = useRef<HTMLInputElement>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
   const confirmHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
   const nextIdRef = useRef(1);
 
   const [phase, setPhase] = useState<Phase>("fields");
@@ -198,41 +153,18 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
     setFocusTarget({ id: nextIdRef.current++, target });
   }, []);
 
-  // Read through a ref so a parent re-render never re-runs the open effect.
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
   // Open on mount; the native "close" event is the single exit.
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    // Captured once: under Strict Mode's double invoke the second run would
-    // otherwise record the App Id field, which already has focus.
-    if (openerRef.current === null && document.activeElement instanceof HTMLElement) {
-      openerRef.current = document.activeElement;
-    }
-    if (!dialog.open) dialog.showModal();
-    appIdRef.current?.focus();
-
-    const handleCancel = (event: Event) => {
-      if (phaseRef.current === "removing") event.preventDefault();
-    };
-    const handleClose = () => {
-      setAppId(DEFAULT_APPSHEET_APP_ID);
-      setKey("");
-      const opener = openerRef.current;
-      if (opener && opener.isConnected) opener.focus();
-      onCloseRef.current();
-    };
-    dialog.addEventListener("cancel", handleCancel);
-    dialog.addEventListener("close", handleClose);
-    return () => {
-      dialog.removeEventListener("cancel", handleCancel);
-      dialog.removeEventListener("close", handleClose);
-    };
+  const isBusy = useCallback(() => phaseRef.current === "removing", []);
+  const resetCredentials = useCallback(() => {
+    setAppId(DEFAULT_APPSHEET_APP_ID);
+    setKey("");
   }, []);
+  const { dialogRef, requestClose } = useAppSheetDialog({
+    initialFocusRef: appIdRef,
+    isBusy,
+    onReset: resetCredentials,
+    onClose,
+  });
 
   // Focus moves only on these explicit requests, after the target has rendered.
   useEffect(() => {
@@ -244,11 +176,6 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
     else doneHeadingRef.current?.focus();
   }, [focusTarget]);
 
-  const requestClose = useCallback(() => {
-    if (phaseRef.current === "removing") return;
-    dialogRef.current?.close();
-  }, []);
-
   /** The ticked products, in the list's order. */
   const selectedProducts = useMemo(
     () => (preview ? preview.removable.filter((r) => selectedIds.has(r.rowId)) : []),
@@ -258,15 +185,13 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
 
   const handleCheck = useCallback(async () => {
     if (phaseRef.current !== "fields") return;
-    const fieldError = (field: Field, message: string) => {
-      setAlertText(message);
-      setInvalidField(field);
-      moveFocus(field);
-    };
-    const trimmedAppId = appId.trim();
-    if (!trimmedAppId) return fieldError("appId", APP_ID_EMPTY);
-    if (!APP_ID_PATTERN.test(trimmedAppId)) return fieldError("appId", APP_ID_INVALID);
-    if (!key.trim()) return fieldError("key", KEY_EMPTY);
+    const invalid = credentialError(appId, key);
+    if (invalid) {
+      setAlertText(invalid.message);
+      setInvalidField(invalid.field);
+      moveFocus(invalid.field);
+      return;
+    }
     setPhase("checking");
     setAlertText("");
     setInvalidField(null);
@@ -279,11 +204,11 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
       moveFocus("list");
       return;
     }
-    const message = errorMessage(outcome, "Nothing was removed.");
+    const message = errorMessage(outcome, "Nothing was removed.", SESSION_EXPIRED);
     setAlertText(message);
     setPhase("fields");
     if (outcome.kind === "json" && outcome.status === 400) {
-      const field: Field = message === APP_ID_EMPTY || message === APP_ID_INVALID ? "appId" : "key";
+      const field = fieldForServerError(message);
       setInvalidField(field);
       moveFocus(field);
     }
@@ -345,7 +270,7 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
       moveFocus("done");
       return;
     }
-    setAlertText(errorMessage(outcome, "Some rows may have been removed; check again before removing more."));
+    setAlertText(errorMessage(outcome, "Some rows may have been removed; check again before removing more.", SESSION_EXPIRED));
     setPhase("list");
     moveFocus("list");
   }, [selectedProducts, appId, key, moveFocus]);
@@ -376,11 +301,8 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
 
   const describedBy = (field: Field) =>
     [introId, helpId, invalidField === field && alertText ? alertId : null].filter(Boolean).join(" ");
-  const onEnterCheck = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (!isChecking) void handleCheck();
-    }
+  const onEnterCheck = () => {
+    if (!isChecking) void handleCheck();
   };
 
   return (
@@ -402,70 +324,23 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
           <p id={helpId} className="mb-2 text-sm text-gray-600">
             The App Id and key decide which AppSheet app is checked. Both are in that app&apos;s Settings &gt; Integrations.
           </p>
-          <label htmlFor={appIdId} className="text-sm font-medium text-gray-700">
-            AppSheet App Id
-          </label>
-          <input
-            id={appIdId}
-            ref={appIdRef}
-            name="appsheet-app-id"
-            type="text"
-            autoComplete="off"
-            data-1p-ignore
-            data-lpignore="true"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            required
-            value={appId}
-            onChange={(e) => setAppId(e.target.value)}
-            onKeyDown={onEnterCheck}
-            aria-describedby={describedBy("appId")}
-            aria-invalid={invalidField === "appId" ? "true" : undefined}
-            className={`mb-2 w-full rounded border border-gray-400 p-2 font-mono text-sm text-gray-900 ${FOCUS_RING}`}
-          />
-          <label htmlFor={keyId} className="text-sm font-medium text-gray-700">
-            AppSheet API key
-          </label>
-          <input
-            id={keyId}
-            ref={keyRef}
-            name="appsheet-api-key"
-            type="password"
-            autoComplete="new-password"
-            data-1p-ignore
-            data-lpignore="true"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            required
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            onKeyDown={onEnterCheck}
-            aria-describedby={describedBy("key")}
-            aria-invalid={invalidField === "key" ? "true" : undefined}
-            className={`w-full rounded border border-gray-400 p-2 font-mono text-sm text-gray-900 ${FOCUS_RING}`}
+          <AppSheetCredentialFields
+            appIdId={appIdId}
+            keyId={keyId}
+            appIdRef={appIdRef}
+            keyRef={keyRef}
+            appId={appId}
+            apiKey={key}
+            onAppIdChange={setAppId}
+            onKeyChange={setKey}
+            onEnter={onEnterCheck}
+            describedBy={describedBy}
+            invalidField={invalidField}
           />
         </div>
       )}
 
-      {/* The busy dots sit beside the status region, not inside it, so the
-          live region's content is exactly statusText. */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-2">
-        <p role="status" aria-live="polite" className="min-h-[1.25rem] text-sm text-gray-600">
-          {statusText}
-        </p>
-        {(isChecking || isRemoving) && (
-          <span aria-hidden="true" className="busy-dots inline-flex items-center gap-1.5 text-gray-600">
-            <span className="h-3 w-3 rounded-full bg-current" />
-            <span className="h-3 w-3 rounded-full bg-current" />
-            <span className="h-3 w-3 rounded-full bg-current" />
-          </span>
-        )}
-      </div>
-      <p id={alertId} role="alert" className="min-h-[1.25rem] whitespace-pre-line text-sm font-semibold text-red-700">
-        {alertText}
-      </p>
+      <AppSheetStatusRegions statusText={statusText} busy={isChecking || isRemoving} alertId={alertId} alertText={alertText} />
 
       {showList && preview && (
         <section aria-labelledby={`${baseId}-list-title`} className="mt-2 text-sm text-gray-900">
@@ -603,25 +478,7 @@ function RemovePushedDialog({ onClose }: Omit<RemovePushedModalProps, "isOpen">)
             {result.deleted.length === 0 ? (
               <p className="mt-1">No rows were deleted.</p>
             ) : (
-              <table className="mt-1 w-full border-collapse text-left">
-                <caption className="sr-only">Rows deleted from AppSheet</caption>
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th scope="col" className="border-b border-gray-300 px-2 py-1 font-semibold">Table</th>
-                    <th scope="col" className="border-b border-gray-300 px-2 py-1 font-semibold">Row ID</th>
-                    <th scope="col" className="border-b border-gray-300 px-2 py-1 font-semibold">Product</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.deleted.map((d: DeletedRow) => (
-                    <tr key={`${d.table}-${d.rowId}`}>
-                      <td className="border-b border-gray-200 px-2 py-1">{d.table}</td>
-                      <td className="break-all border-b border-gray-200 px-2 py-1 font-mono text-xs">{d.rowId}</td>
-                      <td className="border-b border-gray-200 px-2 py-1">{d.name}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <AppSheetRowTable caption="Rows deleted from AppSheet" rows={result.deleted} />
             )}
           </details>
         </section>
