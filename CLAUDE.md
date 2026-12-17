@@ -1,6 +1,6 @@
 # N.E.R.D. — Claude CLI guide
 
-N.E.R.D. (NCADEMI EdTech Research & Data) manages accessibility documentation for K-12 EdTech products in the NCADEMI directory. You are the execution agent. Work arrives as dispatches written by Claude in chat and approved by the developer (Monkey Boy). A dispatch's own sections override this file where they conflict; this file is the default for everything a dispatch doesn't say.
+N.E.R.D. (NCADEMI EdTech Research & Data) manages accessibility documentation for K-12 EdTech products in the NCADEMI directory. You are the execution agent. Work arrives either as dispatches written by Claude in chat and approved by the developer (Monkey Boy), run by the local Claude CLI, or as tasks done directly by Claude in a cloud session against this GitHub repo. A dispatch's own sections override this file where they conflict; this file is the default for everything a dispatch doesn't say.
 
 ## 1. Project facts
 - Frontend: Next.js 16 (App Router, React 19, TypeScript 5, Tailwind v4) in frontend/. Package manager is npm (frontend/package-lock.json). Do not use pnpm or yarn.
@@ -32,7 +32,7 @@ N.E.R.D. (NCADEMI EdTech Research & Data) manages accessibility documentation fo
 - Stage named files only: never git add ., -A or --all.
 - Run git --no-pager diff before every git add, and capture it.
 - Multi-line commit messages: write to a /tmp file and git commit -F; never an editor, never multi-line -m. Conventional-commits format; use the message the dispatch supplies.
-- Never push, rebase, or rewrite history. Merge only when the dispatch says so, with --no-ff.
+- Never push to main, force-push, rebase, or rewrite history. Feature branches may be pushed to origin when the task calls for it; changes reach main only through a pull request the developer merges. Local merges only when the dispatch says so, with --no-ff.
 - UI work: stop before committing and print a browser + VoiceOver checklist; the developer replies "Browser check passed; commit <step>".
 - .gitignore is off limits. Read gitignored files with cat/head. If you change it by mistake, run git checkout -- .gitignore before anything else.
 
