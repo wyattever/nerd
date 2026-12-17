@@ -30,7 +30,9 @@ function formatLastUpdated(raw: string): string {
   }).format(d);
 }
 
-// h1#product-name retained -- used by frontend/app/nerd-table.css.
+// h1#product-name: nothing in app/, components/, lib/ or tests/ selects this id
+// any more (nerd-table.css uses the unrelated .nerd-col-product-name class).
+// Left in place; removing it would change the generated listing HTML.
 // Matches the live page's outer <header class="mb-4"><h1 class="mb-0"> wrapper.
 function genHeaderTagHtml(listing: ListingData): string {
   return [
