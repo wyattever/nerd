@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./ncademi_archive/**)",
+      "Edit(./.gitignore)",
+      "Write(./.gitignore)",
+      "Bash(git push)",
+      "Bash(git push *)",
+      "Bash(git -C * push *)",
+      "Bash(git rebase *)",
+      "Bash(git -C * rebase *)",
+      "Bash(git add .)",
+      "Bash(git add -A)",
+      "Bash(git add --all)",
+      "Bash(git -C * add .)",
+      "Bash(git -C * add -A)",
+      "Bash(git -C * add --all)",
+      "Bash(git reset --hard *)",
+      "Bash(git -C * reset --hard *)"
+    ]
+  }
+}

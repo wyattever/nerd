@@ -27,7 +27,7 @@ Requires `frontend/.env.local`. Open [http://localhost:3000](http://localhost:30
 
 * **Data grids** are hand-rolled (`ResearcherTable.tsx`), not a third-party grid library.
 * **Accessibility**: WCAG 2.2 AA is a hard requirement, verified with `@axe-core/playwright` (`tests/e2e/`).
-* **Next.js 16**: this version has breaking changes from prior Next.js releases — see the repo-root `frontend/AGENTS.md` note and `node_modules/next/dist/docs/` before assuming an older API still applies. `proxy.ts` (not `middleware.ts`) is the current file convention for edge/proxy logic.
+* **Next.js 16**: this version has breaking changes from prior Next.js releases — see the repo-root `CLAUDE.md` and `node_modules/next/dist/docs/` before assuming an older API still applies. `proxy.ts` (not `middleware.ts`) is the current file convention for edge/proxy logic.
 
 ## Learn More
 

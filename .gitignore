@@ -185,7 +185,10 @@ UPDATE_CANDIDATE_PLAN.md
 CLAUDE_TESTING_PROMPT.md
 .scratch/
 repomix-output.xml
-.claude/
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
 JSON-viewer-editor/
 frontend/emulator-data/
 /emulator-data/
