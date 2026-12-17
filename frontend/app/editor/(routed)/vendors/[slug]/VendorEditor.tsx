@@ -231,8 +231,9 @@ export function VendorEditor({ record: initialRecord, existingVendorNames = [] }
         </div>
         <div className="p-4">
           <div className="flex flex-col items-start gap-1">
-            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Status</label>
+            <label htmlFor="vendor-tracking-status" className="text-xs font-semibold uppercase tracking-wide text-gray-500">Status</label>
             <select
+              id="vendor-tracking-status"
               value={record.tracking_status ?? ""}
               onChange={(e) => handleStatusChange((e.target.value as "ready for site" | "published to site") || null)}
               className="rounded border border-gray-300 bg-white px-2 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
