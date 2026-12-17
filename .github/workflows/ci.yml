@@ -1,0 +1,79 @@
+# Static checks for N.E.R.D. on every push and pull request.
+#
+# Runs the TypeScript typecheck, ESLint, and the tests-ts suites that need no
+# Firestore emulator. FIRESTORE_EMULATOR_HOST points at an unreachable address
+# (127.0.0.1:1) so any accidental Firestore call fails instead of reaching a
+# real project. Emulator-backed suites (candidate-import-e2e,
+# documents-transaction, promote-e2e) and Playwright stay local: the developer
+# runs them against start_local.
+#
+# No secrets, no GCP identity, read-only repository permissions. Actions are
+# pinned to commit SHAs, as in scrape-ncademi.yml.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:1
+      TS_TEST: node --experimental-transform-types --import ./tests-ts/support/ts-resolve.mjs --test
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Test mirror-planner
+        run: $TS_TEST tests-ts/mirror-planner.test.ts
+
+      - name: Test promote-mirror
+        run: $TS_TEST tests-ts/promote-mirror.test.ts
+
+      - name: Test promote-ui
+        run: $TS_TEST tests-ts/promote-ui.test.ts
+
+      - name: Test candidate-import-parse
+        run: $TS_TEST tests-ts/candidate-import-parse.test.ts
+
+      - name: Test candidate-import-decide
+        run: $TS_TEST tests-ts/candidate-import-decide.test.ts
+
+      - name: Test appsheet-push
+        run: $TS_TEST tests-ts/appsheet-push.test.ts
+
+      - name: Test appsheet-push-http
+        run: $TS_TEST tests-ts/appsheet-push-http.test.ts
+
+      - name: Test appsheet-remove
+        run: $TS_TEST tests-ts/appsheet-remove.test.ts
